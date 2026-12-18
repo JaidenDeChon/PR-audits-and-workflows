@@ -1,0 +1,262 @@
+# Reusable workflow: security, design-system and accessibility audits on a pull request,
+# run with Claude Code on a Claude subscription (CLAUDE_CODE_OAUTH_TOKEN).
+#
+# Call it from a repo with templates/claude-audits.yml. Each audit runs as its own job,
+# posts inline comments on the changed lines, and keeps one summary comment per audit
+# up to date on the PR.
+
+name: Claude PR audits
+
+on:
+  workflow_call:
+    inputs:
+      audits:
+        description: Comma-separated audits to run. Any of security, design-system, accessibility.
+        type: string
+        default: security,design-system,accessibility
+      model:
+        description: Claude model for the audits. Empty uses Claude Code's default.
+        type: string
+        default: ""
+      max_turns:
+        description: Most turns per audit. Lower uses less of your plan.
+        type: number
+        default: 30
+      timeout_minutes:
+        description: Most minutes per audit job.
+        type: number
+        default: 20
+      max_inline_comments:
+        description: Most inline comments per audit per run.
+        type: number
+        default: 10
+      fail_on_blockers:
+        description: Fail the audit's check when it finds a Blocker.
+        type: boolean
+        default: true
+      security_standard:
+        description: Comma-separated paths to this repo's security standard. Empty auto-discovers.
+        type: string
+        default: ""
+      design_standard:
+        description: Comma-separated paths to this repo's design standard. Empty auto-discovers.
+        type: string
+        default: ""
+      accessibility_standard:
+        description: Comma-separated paths to this repo's accessibility standard. Empty auto-discovers.
+        type: string
+        default: ""
+      ui_paths:
+        description: Regex (grep -E) of changed paths that count as UI changes. Design and accessibility audits run only when one matches.
+        type: string
+        default: '\.(vue|svelte|tsx|jsx|astro|html|css|scss|sass|less)$|(^|/)(app\.config|tailwind\.config)\.[cm]?[jt]s$|(^|/)components\.json$'
+      non_code_paths:
+        description: Regex (grep -E) of changed paths that never need a security audit. It runs when any other path changed.
+        type: string
+        default: '\.(md|mdx|txt|png|jpe?g|gif|webp|avif|ico|svg|woff2?|ttf)$|(^|/)(LICENSE|CHANGELOG)[^/]*$'
+      audits_repo:
+        description: owner/name of the repo that holds the audit skills.
+        type: string
+        default: JaidenDeChon/claude-audits
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Token from `claude setup-token`.
+        required: true
+      AUDITS_REPO_TOKEN:
+        description: Only if audits_repo is private. A fine-grained token with read-only Contents access to that one repo.
+        required: false
+
+jobs:
+  plan:
+    name: Plan audits
+    # Skip drafts, fork PRs (no secrets there), bots, and PRs labelled skip-claude-audits.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !endsWith(github.actor, '[bot]') &&
+      !contains(github.event.pull_request.labels.*.name, 'skip-claude-audits')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      audits: ${{ steps.plan.outputs.audits }}
+    steps:
+      - name: Pick audits from the changed files
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REQUESTED: ${{ inputs.audits }}
+          UI_PATHS: ${{ inputs.ui_paths }}
+          NON_CODE_PATHS: ${{ inputs.non_code_paths }}
+        run: |
+          set -euo pipefail
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
+          ui=false
+          code=false
+          if grep -Eq -- "$UI_PATHS" <<<"$files"; then ui=true; fi
+          if grep -Evq -- "$NON_CODE_PATHS" <<<"$files"; then code=true; fi
+
+          picked=()
+          IFS=',' read -ra wanted <<<"$REQUESTED"
+          for audit in "${wanted[@]}"; do
+            audit=$(xargs <<<"$audit")
+            case "$audit" in
+              security) [[ $code == true ]] && picked+=("$audit") ;;
+              design-system|accessibility) [[ $ui == true ]] && picked+=("$audit") ;;
+              "") ;;
+              *) echo "::warning::Unknown audit '$audit', skipped" ;;
+            esac
+          done
+
+          json=$(printf '%s\n' "${picked[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')
+          echo "Audits to run: $json (UI changes: $ui, code changes: $code)"
+          echo "audits=$json" >> "$GITHUB_OUTPUT"
+
+  audit:
+    name: ${{ matrix.audit }}
+    needs: plan
+    if: needs.plan.outputs.audits != '' && needs.plan.outputs.audits != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        audit: ${{ fromJSON(needs.plan.outputs.audits) }}
+    # A new push cancels the same audit still running on the previous push.
+    concurrency:
+      group: claude-audit-${{ github.repository }}-${{ github.event.pull_request.number }}-${{ matrix.audit }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write # summary comment (github.token)
+      id-token: write # Claude GitHub App token for inline comments
+    env:
+      HAS_AUDITS_REPO_TOKEN: ${{ secrets.AUDITS_REPO_TOKEN != '' }}
+    steps:
+      - name: Check out the PR head
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Gather PR context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUDIT: ${{ matrix.audit }}
+          MAX_INLINE: ${{ inputs.max_inline_comments }}
+          STANDARD: >-
+            ${{ matrix.audit == 'security' && inputs.security_standard
+              || matrix.audit == 'design-system' && inputs.design_standard
+              || matrix.audit == 'accessibility' && inputs.accessibility_standard
+              || '' }}
+        run: |
+          set -euo pipefail
+          dir=.claude-audit
+          mkdir -p "$dir"
+          echo '.claude-audit/' >> .git/info/exclude
+
+          printf '%s\n' "$AUDIT" > "$dir/audit.txt"
+          printf '%s\n' "$STANDARD" > "$dir/standard.txt"
+          printf '%s\n' "$MAX_INLINE" > "$dir/max-inline-comments.txt"
+
+          gh pr view "$PR" --repo "$REPO" \
+            --json number,title,body,author,baseRefName,headRefName,headRefOid,url > "$dir/pr.json"
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename' > "$dir/changed-files.txt"
+
+          # GitHub refuses diffs over 300 files or 20,000 lines; fall back to per-file patches.
+          if ! gh pr diff "$PR" --repo "$REPO" > "$dir/pr.diff" 2>/dev/null; then
+            gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+              --jq '.[] | "diff --git a/\(.filename) b/\(.filename)\n--- a/\(.filename)\n+++ b/\(.filename)\n\(.patch // "(no text diff)")"' > "$dir/pr.diff"
+          fi
+
+          marker="claude-audits:$AUDIT"
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR/comments?per_page=100" \
+            | jq --arg m "<!-- $marker -->" '[.[][] | select(.body | contains($m)) | {path, line: (.line // .original_line), body}]' \
+            > "$dir/existing-comments.json"
+          gh api --paginate --slurp "repos/$REPO/issues/$PR/comments?per_page=100" \
+            | jq -r --arg m "<!-- $marker:summary -->" '[.[][] | select(.body | contains($m))] | last | .body // ""' \
+            > "$dir/previous-summary.md"
+
+          echo "Context: $(wc -l < "$dir/changed-files.txt") changed files, $(wc -l < "$dir/pr.diff") diff lines"
+
+      - name: Allow reading a private audits repo
+        if: env.HAS_AUDITS_REPO_TOKEN == 'true'
+        env:
+          AUDITS_REPO: ${{ inputs.audits_repo }}
+          AUDITS_REPO_TOKEN: ${{ secrets.AUDITS_REPO_TOKEN }}
+        run: |
+          git config --global \
+            "url.https://x-access-token:${AUDITS_REPO_TOKEN}@github.com/${AUDITS_REPO}.insteadOf" \
+            "https://github.com/${AUDITS_REPO}"
+
+      - name: Run the ${{ matrix.audit }} audit
+        id: claude
+        # A run that can't finish (for example, the plan's usage limit) shouldn't fail the PR;
+        # the summary step reports it instead.
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: https://github.com/${{ inputs.audits_repo }}.git
+          plugins: pr-audits@claude-audits
+          prompt: /pr-audits:${{ matrix.audit }}-audit .claude-audit
+          claude_args: |
+            --max-turns ${{ inputs.max_turns }}
+            ${{ inputs.model != '' && format('--model {0}', inputs.model) || '' }}
+            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment"
+            --json-schema '{"type":"object","properties":{"summary_markdown":{"type":"string"},"blocker_count":{"type":"integer","minimum":0},"should_fix_count":{"type":"integer","minimum":0},"consider_count":{"type":"integer","minimum":0},"inline_comments_posted":{"type":"integer","minimum":0},"standard_used":{"type":"string"}},"required":["summary_markdown","blocker_count","should_fix_count","consider_count"]}'
+
+      - name: Post or update the summary comment
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUDIT: ${{ matrix.audit }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ steps.claude.outcome }}
+          OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          FAIL_ON_BLOCKERS: ${{ inputs.fail_on_blockers }}
+        run: |
+          set -euo pipefail
+          case "$AUDIT" in
+            security) title="Security" ;;
+            design-system) title="Design system" ;;
+            accessibility) title="Accessibility" ;;
+            *) title="$AUDIT" ;;
+          esac
+          marker="<!-- claude-audits:$AUDIT:summary -->"
+          footer="<sub>Commit ${HEAD_SHA:0:7} · [run log]($RUN_URL) · claude-audits</sub>"
+
+          blockers=0
+          if [[ -z "$OUTPUT" || "$OUTPUT" == "{}" ]]; then
+            echo "::warning::The $AUDIT audit didn't finish ($OUTCOME). See the run log."
+            summary="The audit didn't finish on this push ($OUTCOME), so there's no result. The run log says why; a usage limit on the Claude plan is the usual cause."
+          else
+            summary=$(jq -r '.summary_markdown // ""' <<<"$OUTPUT")
+            blockers=$(jq -r '.blocker_count // 0' <<<"$OUTPUT")
+          fi
+
+          body=$(printf '%s\n### %s audit\n\n%s\n\n%s\n' "$marker" "$title" "$summary" "$footer")
+          printf '%s\n' "$body" >> "$GITHUB_STEP_SUMMARY"
+
+          existing=$(gh api --paginate --slurp "repos/$REPO/issues/$PR/comments?per_page=100" \
+            | jq -r --arg m "$marker" '[.[][] | select(.body | contains($m))] | last | .id // empty')
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -f body="$body" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
+
+          if [[ "$FAIL_ON_BLOCKERS" == "true" && "$blockers" =~ ^[0-9]+$ && "$blockers" -gt 0 ]]; then
+            echo "::error::The $AUDIT audit found $blockers blocker(s). See the inline comments."
+            exit 1
+          fi

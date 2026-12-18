@@ -1,0 +1,16 @@
+{
+  "name": "claude-audits",
+  "owner": {
+    "name": "Jaiden"
+  },
+  "metadata": {
+    "description": "PR audits for security, design-system consistency and accessibility."
+  },
+  "plugins": [
+    {
+      "name": "pr-audits",
+      "source": "./plugins/pr-audits",
+      "description": "Three PR-scoped audits (security, design system, accessibility) that post inline review comments and return a summary."
+    }
+  ]
+}

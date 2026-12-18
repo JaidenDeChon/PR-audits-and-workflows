@@ -1,0 +1,9 @@
+{
+  "name": "pr-audits",
+  "version": "1.0.0",
+  "description": "PR-scoped security, design-system and accessibility audits. Inline comments on the changed lines, one summary per audit.",
+  "author": {
+    "name": "Jaiden"
+  },
+  "keywords": ["security", "design-system", "accessibility", "code-review", "wcag"]
+}

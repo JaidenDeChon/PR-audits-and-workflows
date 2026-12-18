@@ -1,0 +1,23 @@
+# Security, design-system and accessibility audits on every PR, run on your Claude subscription.
+# Rules and skills live in JaidenDeChon/claude-audits; change them there, not here.
+name: Claude audits
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  audits:
+    uses: JaidenDeChon/claude-audits/.github/workflows/pr-audit.yml@main
+    secrets: inherit
+    # Optional settings (defaults shown in the reusable workflow):
+    # with:
+    #   audits: security,design-system,accessibility
+    #   max_turns: 30
+    #   fail_on_blockers: true
+    #   security_standard: docs/security/security-standard.md
