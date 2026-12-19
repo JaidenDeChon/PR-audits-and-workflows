@@ -74,6 +74,6 @@ for repo in "$@"; do
 
   url=$(gh pr create --repo "$repo" --base "$base" --head "$branch" \
     --title "Add Claude PR audits" \
-    --body "Adds security, design-system and accessibility audits on every PR, run on the Claude subscription through JaidenDeChon/claude-audits. Each audit posts inline comments on changed lines and keeps one summary comment up to date. Drafts, bot PRs and PRs labelled \`skip-claude-audits\` are skipped.")
+    --body "Adds security, design-system and accessibility audits on every PR, run on the Claude subscription through JaidenDeChon/PR-audits-and-workflows. Each audit posts inline comments on changed lines and keeps one summary comment up to date. Drafts, bot PRs and PRs labelled \`skip-claude-audits\` are skipped.")
   echo "   PR: $url"
 done

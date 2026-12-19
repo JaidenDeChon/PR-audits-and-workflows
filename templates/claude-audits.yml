@@ -1,5 +1,5 @@
 # Security, design-system and accessibility audits on every PR, run on your Claude subscription.
-# Rules and skills live in JaidenDeChon/claude-audits; change them there, not here.
+# Rules and skills live in JaidenDeChon/PR-audits-and-workflows; change them there, not here.
 name: Claude audits
 
 on:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   audits:
-    uses: JaidenDeChon/claude-audits/.github/workflows/pr-audit.yml@main
+    uses: JaidenDeChon/PR-audits-and-workflows/.github/workflows/pr-audit.yml@main
     secrets: inherit
     # Optional settings (defaults shown in the reusable workflow):
     # with:

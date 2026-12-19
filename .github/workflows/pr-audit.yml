@@ -57,7 +57,7 @@ on:
       audits_repo:
         description: owner/name of the repo that holds the audit skills.
         type: string
-        default: JaidenDeChon/claude-audits
+        default: JaidenDeChon/PR-audits-and-workflows
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         description: Token from `claude setup-token`.

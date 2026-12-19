@@ -1,4 +1,4 @@
-# claude-audits
+# PR-audits-and-workflows
 
 Security, design-system and accessibility audits on every pull request, run by Claude Code on a Claude subscription (not separately billed API usage).
 
@@ -83,7 +83,7 @@ Committing a repo's design standard as `docs/design/design-system.md` gives the 
 ## Running an audit locally
 
 ```sh
-claude plugin marketplace add JaidenDeChon/claude-audits
+claude plugin marketplace add JaidenDeChon/PR-audits-and-workflows
 claude plugin install pr-audits@claude-audits
 ```
 
