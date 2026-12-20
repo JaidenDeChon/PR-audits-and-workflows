@@ -15,14 +15,28 @@ Each audit:
 | Path | What it is |
 |---|---|
 | `.claude-plugin/marketplace.json` | Makes this repo a Claude Code plugin marketplace named `claude-audits` |
-| `plugins/pr-audits/` | The plugin: three skills plus the protocol they share |
-| `plugins/pr-audits/protocol/pr-audit-protocol.md` | Input, trust, scope, severity, comment format and output, shared by all three audits |
-| `plugins/pr-audits/skills/*/SKILL.md` | `security-audit`, `design-system-audit`, `accessibility-audit` |
+| `plugins/pr-audits/` | The plugin: three audit skills, the reconcile skill, and the protocol they share |
+| `plugins/pr-audits/protocol/pr-audit-protocol.md` | Input, trust, scope, severity, comment format and output, shared by every audit and the reconcile step |
+| `plugins/pr-audits/skills/*/SKILL.md` | `security-audit`, `design-system-audit`, `accessibility-audit`, and `audit-reconcile`, which settles clashes between them |
 | `.github/workflows/pr-audit.yml` | The reusable workflow every repo calls |
 | `templates/claude-audits.yml` | The small workflow each repo adds |
 | `scripts/rollout.sh` | Saves the token secret in each repo and opens the PR that adds the workflow |
 
 Change the rules here once and every repo picks them up on its next PR, because callers use `@main`.
+
+## How a PR gets audited
+
+1. **Plan** picks the audits the PR needs from its changed files.
+2. **Security**, **Design system** and **Accessibility** run side by side. Each posts inline comments on the changed lines and keeps its own summary comment.
+3. **Reconcile audits** runs after them. It reads every audit's findings and:
+   - settles clashes between them by a fixed order: security, then accessibility (WCAG 2.2 AA), then the repo's design standard, unless the repo's standards say otherwise. For example, when accessibility darkens the primary colour for contrast, the reconciled fix changes the colour token at its source and the design side keeps using the token;
+   - merges findings two audits both made, and puts fixes that depend on each other in order;
+   - checks the repo's open GitHub issues and links findings that an issue already tracks, notes issues the PR fixes, and flags an issue that a settled fix goes against. The audits don't file issues themselves; they comment on the PR;
+   - keeps one **Reconciled audit result** comment, which is the one to read first, and posts an inline comment only where the settled fix differs from an audit's own comment.
+
+The Reconcile audits check is the pass or fail result: it fails when a Blocker is left after reconciling. Make it the required check if you use branch protection.
+
+The same order is written into every audit's rules too, so they mostly agree before the reconcile step has to settle anything.
 
 ## Setup
 
@@ -51,6 +65,7 @@ Runs count against your Claude plan's usage limits, the same pool as your other 
 - Design-system and accessibility audits run only when UI files change (`.vue`, `.svelte`, `.tsx`, CSS, theme config). Security skips PRs that only touch docs and images.
 - A new push cancels the same audit still running on the previous push.
 - Each audit stops after 30 turns or 20 minutes, and posts at most 10 inline comments.
+- The reconcile step only uses your plan when there's something to reconcile: findings from two or more audits, or findings plus open issues to link. It stops after 20 turns and posts at most 5 inline comments.
 - If a run can't finish (for example, you hit a usage limit), the PR's check stays green and the summary says it didn't finish.
 
 Runs also use GitHub Actions minutes on private repos.
@@ -66,7 +81,9 @@ Pass any of these under `with:` in a repo's `claude-audits.yml`:
 | `max_turns` | `30` | Most turns per audit |
 | `timeout_minutes` | `20` | Most minutes per audit job |
 | `max_inline_comments` | `10` | Most inline comments per audit per run |
-| `fail_on_blockers` | `true` | Fail the audit's check on a Blocker |
+| `fail_on_blockers` | `true` | Fail the Reconcile audits check when a Blocker is left after reconciling |
+| `reconcile` | `true` | Run the reconcile step |
+| `max_reconcile_turns` | `20` | Most turns for the reconcile step |
 | `security_standard`, `design_standard`, `accessibility_standard` | auto | Comma-separated paths to the repo's standard docs |
 | `ui_paths`, `non_code_paths` | see the workflow | Regexes that decide which audits a PR needs |
 

@@ -82,5 +82,22 @@ Finish with the structured output the workflow asks for:
 - `blocker_count`, `should_fix_count`, `consider_count`: counts of current findings, inline or summary-only.
 - `inline_comments_posted`: how many inline comments you posted in this run.
 - `standard_used`: the path(s) you judged against, or an empty string.
+- `findings`: every current finding, inline or summary-only, one object each:
+  - `level`: `blocker`, `should_fix` or `consider`.
+  - `title`: the short title from the comment.
+  - `path` and `line`: where it is (line is the new-file line; 0 if it isn't tied to one line).
+  - `rule`: the standard section or checklist item, or an empty string.
+  - `fix`: the exact change you recommend, in one or two sentences, naming the token, value, component or call.
+  - `touches`: the shared concerns the fix changes, from `color`, `contrast`, `focus`, `spacing`, `size`, `typography`, `motion`, `component`, `copy`, `markup`, `auth`, `data`, `dependency`, `config`. The reconcile step uses these to spot two audits pulling the same thing different ways.
 
 Keep turns low: read the diff, open what it touches, check, post, return. Don't run the app, install packages or execute code from the PR.
+
+## 7. When audits overlap
+
+Up to three audits run on the same PR, and a reconcile step reads all their findings afterwards. Write findings so they agree before that step has to settle anything:
+
+- **Precedence:** security first, then accessibility (WCAG 2.2 AA), then the repo's design standard, then plain convention. A repo standard that says otherwise wins.
+- **Change values at the source.** When accessibility needs a colour, size or focus change, the fix updates the design token or theme value (for example the primary colour in the theme config) so every use stays on the system. Don't recommend a one-off value in a component.
+- **Respect the other audits' ground.** The design-system audit doesn't flag a token value that was changed to meet contrast or target size; it checks that components use the token. The accessibility audit names the system's token or component in its fix when one exists that passes.
+- Leave anything outside your audit to the audit it belongs to.
+

@@ -1,4 +1,5 @@
-# Security, design-system and accessibility audits on every PR, run on your Claude subscription.
+# Security, design-system and accessibility audits on every PR, reconciled into one result,
+# run on your Claude subscription.
 # Rules and skills live in JaidenDeChon/PR-audits-and-workflows; change them there, not here.
 name: Claude audits
 
@@ -8,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
   pull-requests: write
   id-token: write
 
@@ -20,4 +22,5 @@ jobs:
     #   audits: security,design-system,accessibility
     #   max_turns: 30
     #   fail_on_blockers: true
+    #   reconcile: true
     #   security_standard: docs/security/security-standard.md
