@@ -1,6 +1,6 @@
 ---
 name: design-system-audit
-description: Design-system audit of a pull request's UI changes. Finds the repo's design standard (or reads the system straight from its theme config), checks the changed lines for hard-coded colours, raw palette classes, off-scale values, dark-mode gaps, duplicated components and variant misuse, posts inline comments and returns a summary. Knows Nuxt UI (v2 to v4), shadcn-vue, shadcn-svelte, shadcn/ui and Tailwind 3/4. Use when a workflow runs /pr-audits:design-system-audit on a PR, or when asked for a design-system review of the current branch or PR.
+description: Design-system audit of a pull request's UI changes. Finds the repo's design standard (or reads the system straight from its theme config), checks the changed lines for hard-coded colours, raw palette classes, off-scale values, dark-mode gaps, duplicated components and variant misuse, checks that every visible change comes with a before and after screenshot, posts inline comments and returns a summary. Knows Nuxt UI (v2 to v4), shadcn-vue, shadcn-svelte, shadcn/ui and Tailwind 3/4. Use when a workflow runs /pr-audits:design-system-audit on a PR, or when asked for a design-system review of the current branch or PR.
 allowed-tools: Read, Grep, Glob, mcp__github_inline_comment__create_inline_comment
 ---
 
@@ -60,6 +60,10 @@ Check each item the change touches. IDs match the full design-system audit so fi
 Also check the standard's own rules (for example, dialog footer alignment or cursor rules in `ui-conventions.md`).
 
 When a new colour, size or spacing value has no match in the system and looks deliberate, don't call it wrong: put it under "Worth a look" as a possible new token.
+
+## 3b. Before and after screenshots
+
+Follow section 8 of the protocol: every visible change in a PR needs a before and after pair, and this audit is the one that checks it. If any visible change in the diff has no pair in the description, report the summary-only **Should fix: before and after screenshots missing**, naming each change without one. When this skill's workflow opens a PR itself (a design-system review that ships a standard or fixes), list every visible change in that PR first and give each one a pair or a one-line reason, as section 8 says.
 
 ## 4. Severity guide
 
