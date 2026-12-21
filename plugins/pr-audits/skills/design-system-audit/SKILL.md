@@ -1,6 +1,6 @@
 ---
 name: design-system-audit
-description: Design-system audit of a pull request's UI changes. Finds the repo's design standard (or reads the system straight from its theme config), checks the changed lines for hard-coded colours, raw palette classes, off-scale values, dark-mode gaps, duplicated components and variant misuse, checks that visible changes come with before and after screenshots, posts inline comments and returns a summary. Knows Nuxt UI (v2 to v4), shadcn-vue, shadcn-svelte, shadcn/ui and Tailwind 3/4. Use when a workflow runs /pr-audits:design-system-audit on a PR, or when asked for a design-system review of the current branch or PR.
+description: Design-system audit of a pull request's UI changes. Finds the repo's design standard (or reads the system straight from its theme config), checks the changed lines for hard-coded colours, raw palette classes, off-scale values, dark-mode gaps, duplicated components and variant misuse, checks that every visible change comes with a before and after screenshot, posts inline comments and returns a summary. Knows Nuxt UI (v2 to v4), shadcn-vue, shadcn-svelte, shadcn/ui and Tailwind 3/4. Use when a workflow runs /pr-audits:design-system-audit on a PR, or when asked for a design-system review of the current branch or PR.
 allowed-tools: Read, Grep, Glob, mcp__github_inline_comment__create_inline_comment
 ---
 
@@ -63,22 +63,7 @@ When a new colour, size or spacing value has no match in the system and looks de
 
 ## 3b. Before and after screenshots
 
-A PR that changes what users can see (templates, components, styles or theme config in the diff, not docs or tests alone) shows before and after screenshots of each visible change in its description, or commits them in the PR and names them there.
-
-- Check `pr.json`'s body. If a visible change has no before and after pair, report one summary-only finding, **Should fix: before and after screenshots missing**, naming the changes that lack them. There is no line to post it on, so never post it inline.
-- A change with nothing to see in a still image (timing, motion, a token no screen uses yet) only needs a one-line note in the description saying what changed.
-- Don't judge the screenshots' content; the rest of this checklist covers the code.
-
-### When you open the PR yourself
-
-When this skill's workflow is run to produce a PR (a design-system review that ships a standard or fixes), the PR follows the rule above:
-
-1. **Before:** production, or `main` running locally, showing the problem. **After:** the PR's deploy preview (Netlify, Vercel and similar post its address on the PR) or the PR branch running locally.
-2. Take each pair in the same state: same page, viewport width, theme, and open menus or dialogs, at the width and theme where the problem shows. Close preview toolbars first.
-3. Crop to what changed and zoom small elements two to three times. Keep files small (PNG, 256 colours is usually enough).
-4. Commit them under `docs/design/audits/screenshots/<date>/` as `<what>-before.png` and `<what>-after.png`.
-5. In the description, add a **Screenshots** section: where each side came from and the date, then a Before / After table per fix. Embed the images by commit SHA, `![alt](https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true)`, so they still load after merge. If the tool that writes the description strips images, list the committed files' paths in the table instead and say so in your report, so the author can paste the images in.
-6. Name any fix with no screenshot and why (no preview build, behind a sign-in).
+Follow section 8 of the protocol: every visible change in a PR needs a before and after pair, and this audit is the one that checks it. If any visible change in the diff has no pair in the description, report the summary-only **Should fix: before and after screenshots missing**, naming each change without one. When this skill's workflow opens a PR itself (a design-system review that ships a standard or fixes), list every visible change in that PR first and give each one a pair or a one-line reason, as section 8 says.
 
 ## 4. Severity guide
 

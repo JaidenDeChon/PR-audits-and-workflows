@@ -1,6 +1,6 @@
 # PR audit protocol
 
-Shared by every skill in this plugin. Each skill adds its own standard and checklist; this file says how a run gets its input, what it may comment on, how comments look, and what it returns.
+Shared by every skill in this plugin. Each skill adds its own standard and checklist; this file says how a run gets its input, what it may comment on, how comments look, what it returns, and how a PR you open yourself shows its visible changes (section 8).
 
 ## 1. Input
 
@@ -100,4 +100,23 @@ Up to three audits run on the same PR, and a reconcile step reads all their find
 - **Change values at the source.** When accessibility needs a colour, size or focus change, the fix updates the design token or theme value (for example the primary colour in the theme config) so every use stays on the system. Don't recommend a one-off value in a component.
 - **Respect the other audits' ground.** The design-system audit doesn't flag a token value that was changed to meet contrast or target size; it checks that components use the token. The accessibility audit names the system's token or component in its fix when one exists that passes.
 - Leave anything outside your audit to the audit it belongs to.
+
+## 8. Screenshots of every visible change
+
+A PR that changes what users can see shows a before and after screenshot of **every** visible change in it, not a sample. This holds for any PR, and for every PR one of these skills opens itself: a design fix, a contrast or focus fix, a security header that changes a page.
+
+**What counts as one change.** Go through the diff file by file and list each change that alters pixels on some screen, in some theme, at some width or in some state (hover, focus, open menu, dialog, error). One edit that shows in two places is two changes; one shared token whose new value shows the same way everywhere is one change, pictured on one typical screen. Docs, tests and comments are not visible changes.
+
+**Checking someone else's PR.** The design-system audit owns this check, so the other audits don't repeat it. Compare the description's screenshots with your list. If any visible change has no pair, report one summary-only finding, **Should fix: before and after screenshots missing**, naming each change without one. It has no line to sit on, so never post it inline. Don't judge what the screenshots show; the checklists cover the code.
+
+### When you open the PR yourself
+
+1. **List every change first.** Before taking any screenshot, write the list described above from your own diff. Each item gets a pair, or a one-line reason it has none.
+2. **Before:** production, or `main` running locally. **After:** the PR's deploy preview (Netlify, Vercel and similar post its address on the PR) or the PR branch running locally.
+3. Take each pair in the same state: same page, width, theme, and open menus or dialogs, at the width, theme and state where the change shows. For a token that changes several themes, picture each theme it changes. Close preview toolbars first, or leave them out of the crop.
+4. Crop to what changed and zoom small elements two to three times. Keep files small (PNG, 256 colours is usually enough).
+5. Commit them in the PR under `docs/<area>/audits/screenshots/<date>/` (for example `docs/design/audits/screenshots/2026-12-20/`) as `<what>-before.png` and `<what>-after.png`.
+6. In the description, add a **Screenshots** section: where each side came from and the date, then one table row per item on your list, in diff order, with Before and After. Embed the images by commit SHA, `![alt](https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true)`, so they still load after merge. If the tool that writes the description strips images, put the committed files' paths in the table instead and say so in your report, so the author can paste the images in.
+7. Changes with nothing to see in a still image get a row too, with the reason in place of the images: motion or timing ("buttons and dialogs now fade in 120 ms instead of 150 ms"), a token no screen uses yet, or a value that moved but renders the same. A change you couldn't capture (no preview build, behind a sign-in) gets a row saying why.
+8. Count the rows against your list before you post. The description is done when every visible change in the diff has a row.
 
