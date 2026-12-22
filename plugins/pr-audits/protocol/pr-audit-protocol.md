@@ -107,16 +107,16 @@ A PR that changes what users can see shows a before and after screenshot of **ev
 
 **What counts as one change.** Go through the diff file by file and list each change that alters pixels on some screen, in some theme, at some width or in some state (hover, focus, open menu, dialog, error). One edit that shows in two places is two changes; one shared token whose new value shows the same way everywhere is one change, pictured on one typical screen. Docs, tests and comments are not visible changes.
 
-**Checking someone else's PR.** The design-system audit owns this check, so the other audits don't repeat it. Compare the description's screenshots with your list. If any visible change has no pair, report one summary-only finding, **Should fix: before and after screenshots missing**, naming each change without one. It has no line to sit on, so never post it inline. Don't judge what the screenshots show; the checklists cover the code.
+**Checking someone else's PR.** The design-system audit owns this check, so the other audits don't repeat it. Compare the description's screenshots (the UI screenshots check's section counts) with your list. If any visible change has no pair, or the section says a screen couldn't be taken or needs a sign-in, report one summary-only finding, **Should fix: before and after screenshots missing**, naming each change without one. It has no line to sit on, so never post it inline. Don't judge what the screenshots show; the checklists cover the code.
 
 ### When you open the PR yourself
 
-1. **List every change first.** Before taking any screenshot, write the list described above from your own diff. Each item gets a pair, or a one-line reason it has none.
-2. **Before:** production, or `main` running locally. **After:** the PR's deploy preview (Netlify, Vercel and similar post its address on the PR) or the PR branch running locally.
-3. Take each pair in the same state: same page, width, theme, and open menus or dialogs, at the width, theme and state where the change shows. For a token that changes several themes, picture each theme it changes. Close preview toolbars first, or leave them out of the crop.
-4. Crop to what changed and zoom small elements two to three times. Keep files small (PNG, 256 colours is usually enough).
-5. Commit them in the PR under `docs/<area>/audits/screenshots/<date>/` (for example `docs/design/audits/screenshots/2026-12-20/`) as `<what>-before.png` and `<what>-after.png`.
-6. In the description, add a **Screenshots** section: where each side came from and the date, then one table row per item on your list, in diff order, with Before and After. Embed the images by commit SHA, `![alt](https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true)`, so they still load after merge. If the tool that writes the description strips images, put the committed files' paths in the table instead and say so in your report, so the author can paste the images in.
-7. Changes with nothing to see in a still image get a row too, with the reason in place of the images: motion or timing ("buttons and dialogs now fade in 120 ms instead of 150 ms"), a token no screen uses yet, or a value that moved but renders the same. A change you couldn't capture (no preview build, behind a sign-in) gets a row saying why.
-8. Count the rows against your list before you post. The description is done when every visible change in the diff has a row.
+Follow the `ui-screenshots` skill. In short:
+
+1. **List every change first** from your own diff, as described above. Each item gets a pair, or a one-line reason it has none.
+2. **Let the UI screenshots check take the pairs.** Add a route for each item on your list to the repo's `.github/ui-screenshots.json` in the same PR (a path, plus `actions` to open a menu or dialog, a `selector` to crop to one component, `"auth": true` behind a sign-in). The check runs on GitHub's runner, takes before (production or the base commit) and after (the deploy preview or the PR commit) in the same state, and writes the pairs that differ into the description. If the repo doesn't have the check yet, set it up in its own PR first.
+3. **Don't paste images into the description yourself.** Image markup written from a Claude session is escaped and won't show, and the Claude workspace can't run a headless browser.
+4. **Read the check's result** against your list. A missing pair means a missing or wrong route: fix it and push again.
+5. Changes with nothing to see in a still image get one line in the description's own text, outside the check's markers: motion or timing ("buttons and dialogs now fade in 120 ms instead of 150 ms"), a token no screen uses yet, or a value that moved but renders the same. A change the check couldn't capture (no preview build, a sign-in it doesn't have) gets a line saying why and what would fix it.
+6. The PR is ready for its author when it carries the `ready-for-merge` label and nothing in the description asks them for anything else.
 

@@ -1,0 +1,11 @@
+{
+  "name": "ui-screenshots",
+  "private": true,
+  "type": "module",
+  "description": "Before and after screenshots for pull requests, taken and posted by GitHub Actions.",
+  "dependencies": {
+    "pixelmatch": "8.0.0",
+    "playwright": "1.66.1",
+    "pngjs": "7.0.0"
+  }
+}

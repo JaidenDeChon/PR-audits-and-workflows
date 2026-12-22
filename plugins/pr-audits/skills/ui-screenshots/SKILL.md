@@ -1,0 +1,88 @@
+---
+name: ui-screenshots
+description: Makes sure a pull request that changes what users can see carries before and after screenshots of every visible change in its description, and a passing pipeline, before it is handed to the author to merge. Sets up the repo's UI screenshots check when it's missing, adds the PR's changed screens to its settings, reads the result, and says when the PR is ready for merge. Use whenever you open or update a PR with UI changes, when an audit's fixes change the UI, or when asked to add, fix or check a PR's screenshots.
+---
+
+# UI screenshots on every UI PR
+
+Every PR that changes what users can see shows a before and after pair for **every** visible change, in its description, and has every check passing before it goes to the author. This skill is how that happens, every time.
+
+## Why it's a GitHub check and not something you do by hand
+
+Two things stop a Claude session from doing it directly, and neither is worth fighting:
+
+- **Images you write into GitHub don't show.** A PR description, comment or review written from a Claude session has its HTML escaped and its image embeds turned into plain links. Don't try other markup to get around it.
+- **The Claude cloud workspace has no headless browser.** Playwright's browser download is blocked there, so `playwright install` fails. Don't retry it or look for another browser to install.
+
+The **UI screenshots** check (`ui-screenshots/` in this repo) runs on GitHub's own runner instead. It takes the shots, saves them to the repo's `ui-screenshots` branch, writes them into the description between `<!-- ui-screenshots:start -->` and `<!-- ui-screenshots:end -->`, and adds the `ready-for-merge` label plus a comment once every other check has passed. A comment from the check notifies the PR's author on GitHub.
+
+## Steps
+
+### 1. Make sure the repo has the check
+
+Look for `.github/workflows/ui-screenshots.yml` and `.github/ui-screenshots.json` on the default branch.
+
+If they're missing, set them up in **their own PR** (not mixed into the UI PR), from `templates/ui-screenshots.yml` and `templates/ui-screenshots.json` in this repo:
+
+- **Has deploy previews** (Netlify, Vercel, a GitHub Pages PR preview): `before_url` is production, `after_url` is the preview address with `{pr}` in it, and `wait_for` is the name of the check or commit status that says the preview deployed (`deploy/netlify` for Netlify, the job name for a GitHub Actions preview). Read a recent PR's checks to get the exact name.
+- **No deploy previews:** `mode: build` in the workflow, with the repo's own install, build and start commands. Give the job the same environment and secrets its E2E job uses, so the app has data.
+- **Themes:** how the app picks its theme decides the setting: `color_scheme` for apps that follow the system, `local_storage` for a key such as `nuxt-color-mode`, `cookies` for a theme cookie.
+- **Random or live content** (canvases, clocks, carousels): add its selector to `mask`.
+
+Tell the author the setup PR has to merge first, and give its link.
+
+### 2. Cover every visible change
+
+Before pushing, list every change in your diff that alters pixels on some screen, theme, width or state (see section 8 of the audit protocol). For each one, check that `.github/ui-screenshots.json` has a route that shows it:
+
+- a new or changed page: a route with its `path` (pages that don't exist on production show as "new page");
+- a state: `actions` that open the menu, dialog or tab first (`click`, `hover`, `focus`, `fill`, `press`, `wait_for`, `scroll_to`, `wait`);
+- one component: `selector`, to crop to it;
+- only some widths or themes: `viewports` or `themes` on the route;
+- behind a sign-in: `"auth": true`.
+
+Add the missing routes to the settings file **in the same PR**, so the check takes them on this run. Keep routes that other screens need; the list only grows.
+
+### 3. Push and wait for the check
+
+Push, then wait for the **UI screenshots** check with PR activity events. Don't poll in a loop.
+
+To take them again without a push (a PR opened before the check was added, a flaky page, new secrets), add the `needs-screenshots` label to the PR. The check takes it off when it's done. Never push an empty commit or close and reopen the PR for this.
+
+### 4. Read what it posted
+
+Read the description's screenshots section and hold it against your list from step 2:
+
+- **Every visible change has a pair** (or a "new page" shot): good.
+- **A change is missing:** its route is missing or shows the wrong state. Fix the settings and push again.
+- **"Couldn't be taken":** fix the route (a selector, a path, a slow page: raise `wait_ms`) and push again.
+- **"Needs a test sign-in":** only the author can fix it. See step 6.
+- **Nothing to see in a still image** (motion, timing, a token no screen uses yet): say so in one line in the description's own text, outside the markers. That text is yours; the section between the markers belongs to the check and is replaced on every run.
+
+You can't see the images yourself from a Claude session. The check's run summary and the `manifest.json` next to the images list every screen with how many pixels differ; read those.
+
+### 5. Say when it's ready
+
+The PR is ready for the author's last step when:
+
+- it has the `ready-for-merge` label and the check's ready comment, which means the screenshots are complete and every other check passed on the head commit; and
+- nothing in the description asks the author to do, set or decide anything else first.
+
+Then report it to the author with its link: "PR N is ready for your merge: before and after screenshots are in the description and every check passed." Mark the task as ready for their review.
+
+If the label is there but the description still asks them for something (a migration, a secret, a decision), it is not ready for merge. Mark the task as needing their input and name each thing.
+
+A new push takes the label off until the check passes again.
+
+### 6. When only the author can unblock it
+
+Stop on that piece and name it exactly:
+
+- **Test sign-in:** "Add the repository secrets `UI_SHOTS_EMAIL` and `UI_SHOTS_PASSWORD` for a test account" (Settings → Secrets and variables → Actions). In build mode the workflow can point at existing E2E secrets instead.
+- **Setup PR or this repo's change not merged yet:** name the PR.
+- **The preview doesn't deploy:** name the check that failed.
+- **Private repo:** the check uses Actions minutes.
+
+### 7. If the check can't run
+
+When a repo can't take the workflow at all, take the shots with your browser tool (save each screenshot as a file), attach them to your reply in the Claude thread doing the work, so the author sees them there, and say in the PR description that the pairs are in that thread. Never paste image markup into GitHub from your side.

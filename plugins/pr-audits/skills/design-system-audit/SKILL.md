@@ -63,7 +63,7 @@ When a new colour, size or spacing value has no match in the system and looks de
 
 ## 3b. Before and after screenshots
 
-Follow section 8 of the protocol: every visible change in a PR needs a before and after pair, and this audit is the one that checks it. If any visible change in the diff has no pair in the description, report the summary-only **Should fix: before and after screenshots missing**, naming each change without one. When this skill's workflow opens a PR itself (a design-system review that ships a standard or fixes), list every visible change in that PR first and give each one a pair or a one-line reason, as section 8 says.
+Follow section 8 of the protocol: every visible change in a PR needs a before and after pair, and this audit is the one that checks it. If any visible change in the diff has no pair in the description, report the summary-only **Should fix: before and after screenshots missing**, naming each change without one. When this skill's workflow opens a PR itself (a design-system review that ships a standard or fixes), list every visible change in that PR first and give each one a pair or a one-line reason, as section 8 says, using the `ui-screenshots` skill so the UI screenshots check takes and posts the pairs.
 
 ## 4. Severity guide
 
