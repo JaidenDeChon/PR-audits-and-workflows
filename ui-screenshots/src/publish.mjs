@@ -20,6 +20,7 @@ const loginNames = env('LOGIN_ENV_NAMES', 'UI_SHOTS_EMAIL and UI_SHOTS_PASSWORD'
 const width = env('IMAGE_WIDTH', '420');
 
 const { sites, items } = readJson(path.join(outDir, 'manifest.json'));
+const local = /^http:\/\/127\.0\.0\.1/.test(sites.after);
 const url = (file) => `https://github.com/${repo}/blob/${shotsCommit}/${shotsDir}/${file}?raw=true`;
 const img = (file, alt) => `<a href="${url(file)}"><img src="${url(file)}" width="${width}" alt="${alt}"></a>`;
 const label = (i) => `${i.route} · ${i.viewport} · ${i.theme}`;
@@ -37,7 +38,9 @@ lines.push('## Before and after screenshots');
 lines.push('');
 lines.push(
   `Taken by the **UI screenshots** check on ${sha.slice(0, 7)}, ${new Date().toISOString().slice(0, 10)}. ` +
-    `Before: ${sites.before} · After: ${sites.after}. Each pair is the same page, width and theme.`,
+    (local
+      ? `Before: the base commit ${env('BASE_SHA').slice(0, 7)}, After: this PR's commit, both built and served on the runner.`
+      : `Before: ${sites.before} · After: ${sites.after}.`) + ' Each pair is the same page, width and theme.',
 );
 lines.push('');
 const tally = [

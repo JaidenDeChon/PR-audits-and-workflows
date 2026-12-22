@@ -222,6 +222,7 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         PR_NUMBER: ${{ steps.ctx.outputs.pr }}
         HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
+        BASE_SHA: ${{ steps.ctx.outputs.base_sha }}
         OUT_DIR: ${{ runner.temp }}/ui-shots-out
         SHOTS_COMMIT: ${{ steps.push.outputs.commit }}
         SHOTS_DIR: ${{ steps.push.outputs.dir }}
