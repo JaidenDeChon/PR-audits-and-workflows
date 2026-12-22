@@ -45,8 +45,17 @@ for (;;) {
     console.log('A newer commit was pushed; its own run decides.');
     process.exit(0);
   }
-  const runs = (await ghAll(`/repos/${repo}/commits/${sha}/check-runs`, 'check_runs'))
-    .filter((c) => !String(c.details_url ?? '').includes(`/actions/runs/${runId}/`));
+  // A check that ran more than once on this commit (a re-run, a new label) counts by its latest run only.
+  const latest = new Map();
+  for (const c of await ghAll(`/repos/${repo}/commits/${sha}/check-runs`, 'check_runs')) {
+    if (String(c.details_url ?? '').includes(`/actions/runs/${runId}/`)) continue;
+    const key = `${c.app?.id ?? ''}:${c.name}`;
+    const seen = latest.get(key);
+    if (!seen || new Date(c.started_at) > new Date(seen.started_at)) latest.set(key, c);
+  }
+  // Earlier runs of this same check (the job is named "UI screenshots") are superseded by this one.
+  const selfName = env('SELF_CHECK_NAME', 'UI screenshots');
+  const runs = [...latest.values()].filter((c) => c.name !== selfName);
   const statuses = (await gh('GET', `/repos/${repo}/commits/${sha}/status`))?.statuses ?? [];
   const pending = runs.filter((c) => c.status !== 'completed').map((c) => c.name)
     .concat(statuses.filter((s) => s.state === 'pending').map((s) => s.context));
