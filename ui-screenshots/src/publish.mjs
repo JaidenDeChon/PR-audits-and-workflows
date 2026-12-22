@@ -74,7 +74,7 @@ if (hidden > 0) {
 if (needsLogin.length) {
   lines.push(
     `**Not taken, needs a test sign-in:** ${needsLogin.map(label).join('; ')}. ` +
-      `Add the repository secrets ${loginNames} for a test account and re-run the check.`,
+      `Add the repository secrets ${[...new Set(needsLogin.map((i) => i.login_env ?? loginNames))].join('; ')} for the test accounts and re-run the check.`,
     '',
   );
 }

@@ -21,9 +21,13 @@
     "submit_selector": "button[type=submit]",
     "success_selector": null
   },
+  "logins": {
+    "admin": { "email_env": "UI_SHOTS_ADMIN_EMAIL", "password_env": "UI_SHOTS_ADMIN_PASSWORD" }
+  },
   "routes": [
     { "name": "Home", "path": "/" },
     { "name": "Settings", "path": "/settings", "auth": true },
+    { "name": "Admin", "path": "/admin", "auth": "admin" },
     { "name": "Menu open", "path": "/", "viewports": ["phone"], "actions": [{ "click": "button[aria-label='Open menu']" }] }
   ]
 }
