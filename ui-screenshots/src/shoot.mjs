@@ -30,6 +30,7 @@ const waitMs = config.wait_ms ?? 800;
 const maxHeight = config.max_height ?? 4000;
 const minChanged = config.min_changed_pixels ?? 30;
 const navTimeout = (config.timeout_seconds ?? 45) * 1000;
+const idleTimeout = (config.idle_seconds ?? 8) * 1000;
 
 const freezeCss = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;
 transition-duration:0s!important;transition-delay:0s!important;caret-color:transparent!important;
@@ -42,14 +43,15 @@ const authPassword = auth ? env(auth.password_env ?? 'UI_SHOTS_PASSWORD') : '';
 const haveLogin = Boolean(authEmail && authPassword);
 
 async function signIn(page, base) {
-  await page.goto(base + auth.login_path, { waitUntil: 'networkidle', timeout: navTimeout });
+  await page.goto(base + auth.login_path, { waitUntil: 'load', timeout: navTimeout });
+  await page.waitForLoadState('networkidle', { timeout: idleTimeout }).catch(() => {});
   if (auth.open_selector) await page.click(auth.open_selector);
   await page.waitForSelector(auth.email_selector ?? 'input[type=email]', { timeout: navTimeout });
   await page.fill(auth.email_selector ?? 'input[type=email]', authEmail);
   if (auth.continue_selector) await page.click(auth.continue_selector);
   await page.fill(auth.password_selector ?? 'input[type=password]', authPassword);
   await Promise.all([
-    page.waitForLoadState('networkidle', { timeout: navTimeout }).catch(() => {}),
+    page.waitForLoadState('networkidle', { timeout: idleTimeout }).catch(() => {}),
     page.click(auth.submit_selector ?? 'button[type=submit]'),
   ]);
   if (auth.success_selector) await page.waitForSelector(auth.success_selector, { timeout: navTimeout });
@@ -107,8 +109,9 @@ async function shootOne(side, tab, route, vp, item) {
         tab.signedIn = true;
       }
     }
-    const res = await page.goto(sites[side] + route.path, { waitUntil: 'networkidle', timeout: navTimeout })
-      .catch(async () => page.goto(sites[side] + route.path, { waitUntil: 'load', timeout: navTimeout }));
+    // Pages with live connections never go network-idle, so cap that wait.
+    const res = await page.goto(sites[side] + route.path, { waitUntil: 'load', timeout: navTimeout });
+    await page.waitForLoadState('networkidle', { timeout: idleTimeout }).catch(() => {});
     out.http = res?.status() ?? 0;
     await page.addStyleTag({ content: freezeCss + hideCss });
     await page.evaluate(() => document.fonts?.ready);
