@@ -54,7 +54,7 @@ The check fails when a listed page couldn't be captured, including pages that ne
 
 **Why on GitHub's runner:** pictures written into a PR from a Claude session are escaped and don't show, and Claude's cloud workspace can't download a headless browser. The runner can do both.
 
-**Add it to a repo:** copy `templates/ui-screenshots.yml` to `.github/workflows/` and `templates/ui-screenshots.json` to `.github/`, then fill in production, the preview address and the check that says the preview deployed. Settings: `viewports`, `themes` (`color_scheme`, `local_storage`, `cookies`), `routes` (`path`, `selector`, `actions`, `auth`, `viewports`, `themes`, `mask`), `hide`, `mask`, `wait_ms`, `min_changed_pixels`, `auth`. To screenshot an open PR after adding it, run the workflow by hand with that PR's number.
+**Add it to a repo:** copy `templates/ui-screenshots.yml` to `.github/workflows/` and `templates/ui-screenshots.json` to `.github/`, then fill in production, the preview address and the check that says the preview deployed. Settings: `viewports`, `themes` (`color_scheme`, `local_storage`, `cookies`), `routes` (`path`, `selector`, `actions`, `auth`, `viewports`, `themes`, `mask`), `hide`, `mask`, `wait_ms`, `min_changed_pixels`, `auth`. To take them again on an open PR without pushing, add the `needs-screenshots` label (or run the workflow by hand with the PR number); that covers PRs opened before the check was added.
 
 ## Setup
 

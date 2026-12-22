@@ -47,6 +47,8 @@ Add the missing routes to the settings file **in the same PR**, so the check tak
 
 Push, then wait for the **UI screenshots** check with PR activity events. Don't poll in a loop.
 
+To take them again without a push (a PR opened before the check was added, a flaky page, new secrets), add the `needs-screenshots` label to the PR. The check takes it off when it's done. Never push an empty commit or close and reopen the PR for this.
+
 ### 4. Read what it posted
 
 Read the description's screenshots section and hold it against your list from step 2:

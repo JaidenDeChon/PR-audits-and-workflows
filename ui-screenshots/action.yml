@@ -62,6 +62,9 @@ inputs:
   shots_branch:
     description: Branch in this repo that holds the images.
     default: ui-screenshots
+  rerun_label:
+    description: Label that asks for the screenshots again; taken off once they're done.
+    default: needs-screenshots
 
 outputs:
   complete:
@@ -242,3 +245,14 @@ runs:
         READY_LABEL: ${{ inputs.ready_label }}
         READY_TIMEOUT_MINUTES: ${{ inputs.ready_timeout_minutes }}
       run: node "$GITHUB_ACTION_PATH/src/ready-gate.mjs"
+
+    - name: Take off the label that asked for screenshots
+      if: always() && steps.ctx.outputs.pr != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        PR: ${{ steps.ctx.outputs.pr }}
+        RERUN_LABEL: ${{ inputs.rerun_label }}
+      run: |
+        curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR/labels/$(jq -rn --arg l "$RERUN_LABEL" '$l|@uri')" || true
