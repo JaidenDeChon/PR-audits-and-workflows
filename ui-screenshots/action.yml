@@ -93,6 +93,13 @@ runs:
         api="repos/$GITHUB_REPOSITORY/pulls/$pr"
         json=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/$api")
         head_sha=$(jq -r .head.sha <<<"$json"); base_sha=$(jq -r .base.sha <<<"$json"); branch=$(jq -r .head.ref <<<"$json")
+        # The PR's own settings win. A PR opened before the settings existed uses the
+        # ones on the commit this workflow runs from (the merge commit, or main when run by hand).
+        if [ ! -f "$CONFIG" ]; then
+          mkdir -p "$(dirname "$CONFIG")"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/$CONFIG?ref=$GITHUB_SHA" -o "$CONFIG" || rm -f "$CONFIG"
+        fi
         cfg='{}'; [ -f "$CONFIG" ] && cfg=$(cat "$CONFIG")
         before="${IN_BEFORE:-$(jq -r '.before_url // ""' <<<"$cfg")}"
         after_t="${IN_AFTER:-$(jq -r '.after_url // ""' <<<"$cfg")}"
