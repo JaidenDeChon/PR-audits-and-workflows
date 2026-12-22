@@ -20,6 +20,9 @@ Each audit:
 | `plugins/pr-audits/skills/*/SKILL.md` | `security-audit`, `design-system-audit`, `accessibility-audit`, and `audit-reconcile`, which settles clashes between them |
 | `.github/workflows/pr-audit.yml` | The reusable workflow every repo calls |
 | `templates/claude-audits.yml` | The small workflow each repo adds |
+| `ui-screenshots/` | A GitHub Action that takes before and after screenshots of a PR's pages, writes the pairs into the description, and labels the PR `ready-for-merge` once every check passes |
+| `templates/ui-screenshots.yml`, `templates/ui-screenshots.json` | The workflow and the settings file each repo adds for screenshots |
+| `plugins/pr-audits/skills/ui-screenshots/` | The skill Claude follows on every UI PR: set up the check, cover every visible change, report when it's ready |
 | `scripts/rollout.sh` | Saves the token secret in each repo and opens the PR that adds the workflow |
 
 Change the rules here once and every repo picks them up on its next PR, because callers use `@main`.
@@ -37,6 +40,21 @@ Change the rules here once and every repo picks them up on its next PR, because 
 The Reconcile audits check is the pass or fail result: it fails when a Blocker is left after reconciling. Make it the required check if you use branch protection.
 
 The same order is written into every audit's rules too, so they mostly agree before the reconcile step has to settle anything.
+
+## Before and after screenshots
+
+Every PR that changes what users can see gets a **UI screenshots** check:
+
+1. It waits for the PR's deploy preview (or, in build mode, builds the base and head commits on the runner).
+2. It screenshots every page listed in `.github/ui-screenshots.json`, at each width and theme, on before (production or base) and after (preview or head), in the same state.
+3. It compares each pair pixel by pixel and writes the ones that look different into the PR description, between `<!-- ui-screenshots:start -->` and `<!-- ui-screenshots:end -->`. Images are saved on a `ui-screenshots` branch, so PR branches stay clean and the images still load after merge. Screens that look the same are listed by name.
+4. Once every other check on the commit has passed, it adds the `ready-for-merge` label and a comment, which notifies you. A new push takes the label off.
+
+The check fails when a listed page couldn't be captured, including pages that need a sign-in when the repo has no `UI_SHOTS_EMAIL` and `UI_SHOTS_PASSWORD` secrets.
+
+**Why on GitHub's runner:** pictures written into a PR from a Claude session are escaped and don't show, and Claude's cloud workspace can't download a headless browser. The runner can do both.
+
+**Add it to a repo:** copy `templates/ui-screenshots.yml` to `.github/workflows/` and `templates/ui-screenshots.json` to `.github/`, then fill in production, the preview address and the check that says the preview deployed. Settings: `viewports`, `themes` (`color_scheme`, `local_storage`, `cookies`), `routes` (`path`, `selector`, `actions`, `auth`, `viewports`, `themes`, `mask`), `hide`, `mask`, `wait_ms`, `min_changed_pixels`, `auth`. To screenshot an open PR after adding it, run the workflow by hand with that PR's number.
 
 ## Setup
 

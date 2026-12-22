@@ -82,7 +82,7 @@ if (failed.length) {
 }
 if (same.length) {
   lines.push('<details><summary>Screens that look the same</summary>', '');
-  lines.push(same.map(label).join(' · '), '', '</details>', '');
+  lines.push(same.map(label).join('; '), '', '</details>', '');
 }
 lines.push('<!-- ui-screenshots:end -->');
 const section = lines.join('\n');

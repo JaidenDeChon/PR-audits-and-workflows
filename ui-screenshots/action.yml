@@ -104,7 +104,7 @@ runs:
           echo "short=${head_sha:0:7}"
         } >> "$GITHUB_OUTPUT"
         # A new commit isn't ready until this run says so.
-        curl -fsS -o /dev/null -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+        curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
           "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$pr/labels/$(jq -rn --arg l "$READY_LABEL" '$l|@uri')" || true
 
     - uses: actions/setup-node@v4
