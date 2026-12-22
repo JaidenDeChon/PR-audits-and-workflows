@@ -1,0 +1,237 @@
+name: UI screenshots
+description: >-
+  Takes before and after screenshots of a pull request's pages, puts the pairs that
+  changed into the PR description, and labels the PR ready-for-merge once every
+  other check has passed. Images live on a ui-screenshots branch in the same repo.
+
+inputs:
+  github_token:
+    description: Token with contents and pull-requests write access. The default job token works.
+    default: ${{ github.token }}
+  config:
+    description: Path to the repo's screenshot settings (pages, widths, themes, sign-in).
+    default: .github/ui-screenshots.json
+  pr:
+    description: PR number. Empty uses the event's PR (pull_request) or fails (workflow_dispatch needs it).
+    default: ""
+  mode:
+    description: "preview: compare two live sites (production and the PR's deploy preview). build: build and serve the base and head commits on the runner."
+    default: preview
+  before_url:
+    description: "preview mode: the site before the change, usually production. Overrides the config's before_url."
+    default: ""
+  after_url:
+    description: "preview mode: the PR's deploy preview. {pr}, {sha} and {branch} are filled in. Overrides the config's after_url."
+    default: ""
+  wait_for:
+    description: Comma-separated check or status names that must pass on the head commit before the preview is ready (e.g. deploy/netlify, preview). Overrides the config's wait_for.
+    default: ""
+  wait_minutes:
+    description: Most minutes to wait for the preview.
+    default: "20"
+  working_directory:
+    description: "build mode: the app's folder inside the repo."
+    default: .
+  install_command:
+    description: "build mode: installs dependencies."
+    default: npm ci
+  build_command:
+    description: "build mode: builds the app."
+    default: npm run build
+  start_command:
+    description: "build mode: serves the built app on $PORT in the foreground."
+    default: npm start
+  ready_path:
+    description: "build mode: path that answers once the server is up."
+    default: /
+  max_pairs:
+    description: Most pairs embedded in the description; the rest are linked.
+    default: "30"
+  fail_on_missing:
+    description: Fail the check when a configured page needs a sign-in that isn't set up.
+    default: "true"
+  ready_gate:
+    description: After the screenshots, wait for every other check and label the PR ready-for-merge when all passed.
+    default: "true"
+  ready_label:
+    description: Label for a PR that has its screenshots and passed every check.
+    default: ready-for-merge
+  ready_timeout_minutes:
+    description: Most minutes the ready step waits for the other checks.
+    default: "45"
+  shots_branch:
+    description: Branch in this repo that holds the images.
+    default: ui-screenshots
+
+outputs:
+  complete:
+    description: "true when every configured screen was captured."
+    value: ${{ steps.publish.outputs.complete }}
+  changed:
+    description: Number of screens that look different (or are new).
+    value: ${{ steps.publish.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the PR
+      id: ctx
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        INPUT_PR: ${{ inputs.pr }}
+        EVENT_PR: ${{ github.event.pull_request.number }}
+        CONFIG: ${{ inputs.config }}
+        IN_BEFORE: ${{ inputs.before_url }}
+        IN_AFTER: ${{ inputs.after_url }}
+        IN_WAIT: ${{ inputs.wait_for }}
+        READY_LABEL: ${{ inputs.ready_label }}
+      run: |
+        set -euo pipefail
+        pr="${INPUT_PR:-$EVENT_PR}"
+        if [ -z "$pr" ]; then echo "::error::No PR number. Pass the pr input."; exit 1; fi
+        api="repos/$GITHUB_REPOSITORY/pulls/$pr"
+        json=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/$api")
+        head_sha=$(jq -r .head.sha <<<"$json"); base_sha=$(jq -r .base.sha <<<"$json"); branch=$(jq -r .head.ref <<<"$json")
+        cfg='{}'; [ -f "$CONFIG" ] && cfg=$(cat "$CONFIG")
+        before="${IN_BEFORE:-$(jq -r '.before_url // ""' <<<"$cfg")}"
+        after_t="${IN_AFTER:-$(jq -r '.after_url // ""' <<<"$cfg")}"
+        wait_for="${IN_WAIT:-$(jq -r '(.wait_for // []) | join(",")' <<<"$cfg")}"
+        after="${after_t//\{pr\}/$pr}"; after="${after//\{sha\}/$head_sha}"; after="${after//\{branch\}/$branch}"
+        {
+          echo "pr=$pr"; echo "head_sha=$head_sha"; echo "base_sha=$base_sha"
+          echo "before_url=$before"; echo "after_url=$after"; echo "wait_for=$wait_for"
+          echo "short=${head_sha:0:7}"
+        } >> "$GITHUB_OUTPUT"
+        # A new commit isn't ready until this run says so.
+        curl -fsS -o /dev/null -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$pr/labels/$(jq -rn --arg l "$READY_LABEL" '$l|@uri')" || true
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Install the screenshot tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH"
+        npm install --no-audit --no-fund --loglevel=error
+        npx playwright install --with-deps chromium
+
+    - name: Build and serve the base and head commits
+      if: inputs.mode == 'build'
+      shell: bash
+      env:
+        BASE_SHA: ${{ steps.ctx.outputs.base_sha }}
+        HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
+        WORKDIR: ${{ inputs.working_directory }}
+        INSTALL: ${{ inputs.install_command }}
+        BUILD: ${{ inputs.build_command }}
+        START: ${{ inputs.start_command }}
+        READY_PATH: ${{ inputs.ready_path }}
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/ui-shots-src"; mkdir -p "$root"
+        serve() { # side sha port
+          local dir="$root/$1"
+          git worktree add --detach "$dir" "$2" >/dev/null 2>&1 || { git fetch --no-tags --depth=1 origin "$2"; git worktree add --detach "$dir" "$2"; }
+          ( cd "$dir/$WORKDIR" && bash -c "$INSTALL" && bash -c "$BUILD" )
+          ( cd "$dir/$WORKDIR" && PORT="$3" NITRO_PORT="$3" nohup bash -c "$START" > "$RUNNER_TEMP/ui-shots-$1.log" 2>&1 & )
+        }
+        serve before "$BASE_SHA" 4101
+        serve after "$HEAD_SHA" 4102
+        for port in 4101 4102; do
+          for i in $(seq 1 90); do
+            if curl -fsS -o /dev/null "http://127.0.0.1:$port$READY_PATH"; then break; fi
+            if [ "$i" = 90 ]; then echo "::error::The server on port $port never answered"; cat "$RUNNER_TEMP"/ui-shots-*.log | tail -50; exit 1; fi
+            sleep 2
+          done
+        done
+        echo "BEFORE_URL=http://127.0.0.1:4101" >> "$GITHUB_ENV"
+        echo "AFTER_URL=http://127.0.0.1:4102" >> "$GITHUB_ENV"
+
+    - name: Wait for the deploy preview
+      if: inputs.mode != 'build'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
+        WAIT_FOR: ${{ steps.ctx.outputs.wait_for }}
+        WAIT_MINUTES: ${{ inputs.wait_minutes }}
+        BEFORE_URL: ${{ steps.ctx.outputs.before_url }}
+        AFTER_URL: ${{ steps.ctx.outputs.after_url }}
+      run: |
+        set -euo pipefail
+        node "$GITHUB_ACTION_PATH/src/wait.mjs"
+        echo "BEFORE_URL=$BEFORE_URL" >> "$GITHUB_ENV"
+        echo "AFTER_URL=$AFTER_URL" >> "$GITHUB_ENV"
+
+    - name: Take the screenshots
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: |
+        set -euo pipefail
+        cfg="$CONFIG"; [ -f "$cfg" ] || { echo '{}' > "$RUNNER_TEMP/ui-shots-default.json"; cfg="$RUNNER_TEMP/ui-shots-default.json"; }
+        node "$GITHUB_ACTION_PATH/src/shoot.mjs" "$cfg" "$RUNNER_TEMP/ui-shots-out"
+
+    - name: Save the images to the screenshots branch
+      id: push
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        BRANCH: ${{ inputs.shots_branch }}
+        PR: ${{ steps.ctx.outputs.pr }}
+        SHORT: ${{ steps.ctx.outputs.short }}
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/ui-shots-out"; work="$RUNNER_TEMP/ui-shots-branch"; dir="pr-$PR/$SHORT-$GITHUB_RUN_ATTEMPT"
+        rm -rf "$work"; mkdir -p "$work"; cd "$work"
+        git init -q; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git remote add origin "https://x-access-token:${GH_TOKEN}@${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY.git"
+        for attempt in 1 2 3 4 5; do
+          if git fetch -q --depth=1 origin "$BRANCH" 2>/dev/null; then git checkout -q -B "$BRANCH" FETCH_HEAD; else git checkout -q --orphan "$BRANCH"; git rm -rq --cached . 2>/dev/null || true
+            printf '# UI screenshots\n\nBefore and after images for pull requests, written by the UI screenshots check. Nothing else lives here; old folders can be deleted.\n' > README.md; git add README.md; fi
+          mkdir -p "$dir"
+          # Only the pairs worth showing: changed, new, and anything that failed to compare.
+          jq -r '.items[] | select(.result=="changed" or .result=="new") | .before, .after, .diff | select(. != null)' "$out/manifest.json" | sort -u | while read -r f; do cp "$out/$f" "$dir/"; done
+          cp "$out/manifest.json" "$dir/"
+          git add -A "$dir" README.md 2>/dev/null || git add -A "$dir"
+          git commit -qm "Screenshots for #$PR at $SHORT" || true
+          if git push -q origin "HEAD:$BRANCH"; then break; fi
+          echo "Push raced another run; retrying ($attempt)"; git reset -q --hard; sleep $((attempt * 3))
+        done
+        echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+    - name: Put the screenshots in the PR description
+      id: publish
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        PR_NUMBER: ${{ steps.ctx.outputs.pr }}
+        HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
+        OUT_DIR: ${{ runner.temp }}/ui-shots-out
+        SHOTS_COMMIT: ${{ steps.push.outputs.commit }}
+        SHOTS_DIR: ${{ steps.push.outputs.dir }}
+        MAX_PAIRS: ${{ inputs.max_pairs }}
+        FAIL_ON_MISSING: ${{ inputs.fail_on_missing }}
+      run: |
+        set +e
+        node "$GITHUB_ACTION_PATH/src/publish.mjs"
+        code=$?
+        [ -f "$GITHUB_OUTPUT" ] && grep -q '^complete=' "$GITHUB_OUTPUT" || echo "complete=false" >> "$GITHUB_OUTPUT"
+        exit $code
+
+    - name: Label the PR when it's ready for merge
+      if: always() && inputs.ready_gate == 'true' && steps.ctx.outputs.pr != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        PR_NUMBER: ${{ steps.ctx.outputs.pr }}
+        HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
+        SHOTS_COMPLETE: ${{ steps.publish.outputs.complete }}
+        READY_LABEL: ${{ inputs.ready_label }}
+        READY_TIMEOUT_MINUTES: ${{ inputs.ready_timeout_minutes }}
+      run: node "$GITHUB_ACTION_PATH/src/ready-gate.mjs"

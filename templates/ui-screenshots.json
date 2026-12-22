@@ -1,0 +1,29 @@
+{
+  "before_url": "https://example.com",
+  "after_url": "https://deploy-preview-{pr}--example.netlify.app",
+  "wait_for": ["deploy/netlify"],
+  "viewports": [
+    { "name": "desktop", "width": 1280, "height": 800 },
+    { "name": "phone", "width": 390, "height": 844, "mobile": true }
+  ],
+  "themes": [
+    { "name": "light", "color_scheme": "light", "local_storage": { "nuxt-color-mode": "light" } },
+    { "name": "dark", "color_scheme": "dark", "local_storage": { "nuxt-color-mode": "dark" } }
+  ],
+  "hide": ["[data-netlify-deploy-id]", "netlify-drawer"],
+  "mask": [],
+  "wait_ms": 800,
+  "min_changed_pixels": 30,
+  "auth": {
+    "login_path": "/login",
+    "email_selector": "input[type=email]",
+    "password_selector": "input[type=password]",
+    "submit_selector": "button[type=submit]",
+    "success_selector": null
+  },
+  "routes": [
+    { "name": "Home", "path": "/" },
+    { "name": "Settings", "path": "/settings", "auth": true },
+    { "name": "Menu open", "path": "/", "viewports": ["phone"], "actions": [{ "click": "button[aria-label='Open menu']" }] }
+  ]
+}
