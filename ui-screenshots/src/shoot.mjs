@@ -35,7 +35,10 @@ const idleTimeout = (config.idle_seconds ?? 8) * 1000;
 const freezeCss = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;
 transition-duration:0s!important;transition-delay:0s!important;caret-color:transparent!important;
 scroll-behavior:auto!important}`;
-const hideCss = (config.hide ?? []).map((s) => `${s}{visibility:hidden!important}`).join('\n');
+// Deploy-preview toolbars are never part of the app.
+const defaultHide = ['netlify-drawer', '#netlify-drawer', 'iframe[title*="Netlify" i]', 'vercel-live-feedback', '#vercel-live-feedback'];
+const hideCss = [...defaultHide, ...(config.hide ?? [])].map((s) => `${s}{visibility:hidden!important}`).join('\n');
+const blockUrls = ['**/netlify-cdp-loader.netlify.app/**', '**/vercel.live/**', ...(config.block_urls ?? [])];
 
 const auth = config.auth;
 const authEmail = auth ? env(auth.email_env ?? 'UI_SHOTS_EMAIL') : '';
@@ -87,6 +90,7 @@ async function openContext(side, theme, vp, browser) {
     locale: config.locale ?? 'en-US',
     timezoneId: config.timezone ?? 'America/Phoenix',
   });
+  for (const pattern of blockUrls) await context.route(pattern, (r) => r.abort());
   if (theme.cookies) {
     await context.addCookies(Object.entries(theme.cookies).map(([name, value]) => ({ name, value, url: sites[side] })));
   }
