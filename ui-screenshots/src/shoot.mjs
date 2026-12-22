@@ -74,77 +74,90 @@ function pick(list, names) {
   return names ? list.filter((x) => names.includes(x.name)) : list;
 }
 
-async function shootSide(side, browser) {
-  const results = {};
+async function openContext(side, theme, vp, browser) {
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor: vp.scale ?? 1,
+    isMobile: Boolean(vp.mobile),
+    hasTouch: Boolean(vp.mobile),
+    colorScheme: theme.color_scheme ?? 'light',
+    reducedMotion: 'reduce',
+    locale: config.locale ?? 'en-US',
+    timezoneId: config.timezone ?? 'America/Phoenix',
+  });
+  if (theme.cookies) {
+    await context.addCookies(Object.entries(theme.cookies).map(([name, value]) => ({ name, value, url: sites[side] })));
+  }
+  if (theme.local_storage) {
+    await context.addInitScript((items) => {
+      for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v);
+    }, theme.local_storage);
+  }
+  return { context, page: await context.newPage(), signedIn: false };
+}
+
+async function shootOne(side, tab, route, vp, item) {
+  const { page } = tab;
+  const out = { ...item };
+  try {
+    if (route.auth) {
+      if (!haveLogin) return { ...out, status: 'needs-login' };
+      if (!tab.signedIn) {
+        await signIn(page, sites[side]);
+        tab.signedIn = true;
+      }
+    }
+    const res = await page.goto(sites[side] + route.path, { waitUntil: 'networkidle', timeout: navTimeout })
+      .catch(async () => page.goto(sites[side] + route.path, { waitUntil: 'load', timeout: navTimeout }));
+    out.http = res?.status() ?? 0;
+    await page.addStyleTag({ content: freezeCss + hideCss });
+    await page.evaluate(() => document.fonts?.ready);
+    await runActions(page, route.actions);
+    await page.waitForTimeout(route.wait_ms ?? waitMs);
+    const mask = [...(config.mask ?? []), ...(route.mask ?? [])].map((s) => page.locator(s));
+    const file = path.join(outDir, `${item.key}__${side}.png`);
+    if (route.selector) {
+      await page.locator(route.selector).first().screenshot({ path: file, mask, animations: 'disabled' });
+    } else {
+      const full = route.full_page ?? config.full_page ?? true;
+      const height = full
+        ? Math.min(maxHeight, await page.evaluate(() => document.documentElement.scrollHeight))
+        : vp.height;
+      await page.screenshot({
+        path: file, mask, animations: 'disabled', fullPage: full,
+        clip: full ? { x: 0, y: 0, width: vp.width, height: Math.max(height, vp.height) } : undefined,
+      });
+    }
+    out.file = path.basename(file);
+    out.status = out.http >= 400 ? 'http-error' : 'ok';
+  } catch (err) {
+    out.status = 'error';
+    out.error = String(err.message ?? err).split('\n')[0].slice(0, 200);
+  }
+  return out;
+}
+
+// Before and after of each screen are taken back to back, so live data
+// (counts, "5 minutes ago") has as little time as possible to drift.
+async function shootAll(browser) {
+  const results = { before: {}, after: {} };
   for (const theme of themes) {
     for (const vp of viewports) {
-      const context = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height },
-        deviceScaleFactor: vp.scale ?? 1,
-        isMobile: Boolean(vp.mobile),
-        hasTouch: Boolean(vp.mobile),
-        colorScheme: theme.color_scheme ?? 'light',
-        reducedMotion: 'reduce',
-        locale: config.locale ?? 'en-US',
-        timezoneId: config.timezone ?? 'America/Phoenix',
-      });
-      if (theme.cookies) {
-        await context.addCookies(Object.entries(theme.cookies).map(([name, value]) => ({ name, value, url: sites[side] })));
-      }
-      if (theme.local_storage) {
-        await context.addInitScript((items) => {
-          for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v);
-        }, theme.local_storage);
-      }
-      const page = await context.newPage();
-      let signedIn = false;
+      const tabs = {
+        before: await openContext('before', theme, vp, browser),
+        after: await openContext('after', theme, vp, browser),
+      };
       for (const route of routes) {
         if (!pick(themes, route.themes).includes(theme)) continue;
         if (!pick(viewports, route.viewports).includes(vp)) continue;
         const key = `${slug(route.name ?? route.path)}__${vp.name}__${theme.name}`;
         const item = { key, route: route.name ?? route.path, path: route.path, viewport: vp.name, theme: theme.name };
-        try {
-          if (route.auth) {
-            if (!haveLogin) {
-              item.status = 'needs-login';
-              results[key] = item;
-              continue;
-            }
-            if (!signedIn) {
-              await signIn(page, sites[side]);
-              signedIn = true;
-            }
-          }
-          const res = await page.goto(sites[side] + route.path, { waitUntil: 'networkidle', timeout: navTimeout })
-            .catch(async () => page.goto(sites[side] + route.path, { waitUntil: 'load', timeout: navTimeout }));
-          item.http = res?.status() ?? 0;
-          await page.addStyleTag({ content: freezeCss + hideCss });
-          await page.evaluate(() => document.fonts?.ready);
-          await runActions(page, route.actions);
-          await page.waitForTimeout(route.wait_ms ?? waitMs);
-          const mask = [...(config.mask ?? []), ...(route.mask ?? [])].map((s) => page.locator(s));
-          const file = path.join(outDir, `${key}__${side}.png`);
-          if (route.selector) {
-            await page.locator(route.selector).first().screenshot({ path: file, mask, animations: 'disabled' });
-          } else {
-            const full = route.full_page ?? config.full_page ?? true;
-            const height = full
-              ? Math.min(maxHeight, await page.evaluate(() => document.documentElement.scrollHeight))
-              : vp.height;
-            await page.screenshot({
-              path: file, mask, animations: 'disabled', fullPage: full,
-              clip: full ? { x: 0, y: 0, width: vp.width, height: Math.max(height, vp.height) } : undefined,
-            });
-          }
-          item.file = path.basename(file);
-          item.status = item.http >= 400 ? 'http-error' : 'ok';
-        } catch (err) {
-          item.status = 'error';
-          item.error = String(err.message ?? err).split('\n')[0].slice(0, 200);
+        for (const side of ['before', 'after']) {
+          results[side][key] = await shootOne(side, tabs[side], route, vp, item);
         }
-        results[key] = item;
       }
-      await context.close();
+      await tabs.before.context.close();
+      await tabs.after.context.close();
     }
   }
   return results;
@@ -171,8 +184,7 @@ function compare(beforeFile, afterFile, diffFile) {
 }
 
 const browser = await chromium.launch();
-const before = await shootSide('before', browser);
-const after = await shootSide('after', browser);
+const { before, after } = await shootAll(browser);
 await browser.close();
 
 const items = [];
