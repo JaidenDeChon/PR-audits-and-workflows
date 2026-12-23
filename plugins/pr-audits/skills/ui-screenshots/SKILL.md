@@ -27,7 +27,7 @@ If they're missing, set them up in **their own PR** (not mixed into the UI PR), 
 - **Has deploy previews** (Netlify, Vercel, a GitHub Pages PR preview): `before_url` is production, `after_url` is the preview address with `{pr}` in it, and `wait_for` is the name of the check or commit status that says the preview deployed (`deploy/netlify` for Netlify, the job name for a GitHub Actions preview). Read a recent PR's checks to get the exact name.
 - **No deploy previews:** `mode: build` in the workflow, with the repo's own install, build and start commands. Give the job the same environment and secrets its E2E job uses, so the app has data.
 - **Themes:** how the app picks its theme decides the setting: `color_scheme` for apps that follow the system, `local_storage` for a key such as `nuxt-color-mode`, `cookies` for a theme cookie.
-- **Random or live content** (canvases, clocks, carousels): add its selector to `mask`.
+- **Random or live content** (generated boards, shuffled lists, clocks, live counts): the check seeds `Math.random` the same on both sides and turns on reduced motion, so most of it draws the same with no setting. Only when that isn't enough, mask the smallest element that changes, scoped to the one screen that has it: a route's own `mask`, with a selector that matches nothing else on the page (`#life .life-grid`, not `.life-grid` when the same component also draws the hero). Never mask a whole demo, board or section, since that hides the very thing the pair is for. The check refuses any shot where a mask would cover more than a quarter of it (`max_mask_share`).
 
 Tell the author the setup PR has to merge first, and give its link.
 
@@ -60,13 +60,20 @@ Read the description's screenshots section and hold it against your list from st
 - **"Needs a test sign-in":** only the author can fix it. See step 6.
 - **Nothing to see in a still image** (motion, timing, a token no screen uses yet): say so in one line in the description's own text, outside the markers. That text is yours; the section between the markers belongs to the check and is replaced on every run.
 
-You can't see the images yourself from a Claude session. The check's run summary and the `manifest.json` next to the images list every screen with how many pixels differ; read those.
+**Look at every picture before you call anything ready.** The pixel counts say only that two pictures differ, not that either one shows the page: a mask that covered the whole hero passed every check and posted solid pink pairs. Download them with `python3 scripts/inspect-ui-shots.py <owner/repo> <pr>` from this repo (it needs the `gh` CLI and Pillow) and open each file it lists with your file-reading tool. The script flags pictures that are mostly mask colour (MASK), one flat colour (FLAT) or collapsed (TINY), but a clean run is not a reason to skip looking. For each pair, check that:
+
+- both sides show the screen the route names, loaded, in the right theme and width;
+- nothing covers the content: no block of mask colour over anything a reviewer needs to see, no sticky header or banner painted over the middle of a section (the check hides bars that overlap a section shot; a bar that still shows means the route needs its own fix);
+- the difference you expect from your list is visible, and nothing else differs except what you can explain.
+
+A picture that fails any of these is a broken pair, the same as a missing one: fix the route or the settings and push again. Say in your report that you looked at every pair, and how many there were.
 
 ### 5. Say when it's ready
 
 The PR is ready for the author's last step when:
 
-- it has the `ready-for-merge` label and the check's ready comment, which means the screenshots are complete and every other check passed on the head commit; and
+- it has the `ready-for-merge` label and the check's ready comment, which means the screenshots are complete and every other check passed on the head commit;
+- you have opened and looked at every picture in the description, as step 4 says, and every pair shows its screen; and
 - nothing in the description asks the author to do, set or decide anything else first.
 
 Then report it to the author with its link: "PR N is ready for your merge: before and after screenshots are in the description and every check passed." Mark the task as ready for their review.

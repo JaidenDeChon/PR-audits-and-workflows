@@ -30,6 +30,12 @@ const waitMs = config.wait_ms ?? 800;
 const maxHeight = config.max_height ?? 4000;
 const minChanged = config.min_changed_pixels ?? 30;
 const navTimeout = (config.timeout_seconds ?? 45) * 1000;
+// A mask is for a small live area (a clock, a random board). One that covers most of
+// a screen hides the page itself and leaves a solid block of mask colour, so any shot
+// past this share is refused instead of posted. A route can raise it with its own
+// max_mask_share when hiding most of that one screen really is the intent.
+const maxMaskShare = config.max_mask_share ?? 0.25;
+const maskColor = config.mask_color ?? '#FF00FF';
 const idleTimeout = (config.idle_seconds ?? 8) * 1000;
 
 const freezeCss = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;
@@ -92,6 +98,77 @@ async function runActions(page, actions = []) {
   }
 }
 
+// A sticky or fixed bar outside a section (a site header, a cookie banner) gets
+// painted over the section's content when the section is shot: in a tall section
+// it lands in the middle. Hide every such bar that overlaps the section; give the
+// bar a route of its own to see it.
+async function hideStuckBars(page, target) {
+  await page.evaluate((target) => {
+    const el = document.querySelector(target);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    for (const node of document.querySelectorAll('body *')) {
+      if (node === el || el.contains(node) || node.contains(el)) continue;
+      const pos = getComputedStyle(node).position;
+      if (pos !== 'fixed' && pos !== 'sticky') continue;
+      const b = node.getBoundingClientRect();
+      // Fixed bars repeat on every captured piece, so any horizontal overlap counts.
+      const overlaps = b.right > r.left && b.left < r.right && (pos === 'fixed' || (b.bottom > r.top && b.top < r.bottom))
+        || (pos === 'sticky' && r.height > window.innerHeight);
+      if (overlaps) node.style.setProperty('visibility', 'hidden', 'important');
+    }
+  }, target);
+}
+
+// Refuses the shot when one mask selector would cover more than `limit` of it. A
+// selector that also matches something outside the area it was meant for (say, a
+// component used twice on the page) is the usual cause, so the message names it.
+async function checkMaskShare(page, route, selectors, limit) {
+  if (!selectors.length) return;
+  const full = route.selector ? false : (route.full_page ?? config.full_page ?? true);
+  const shares = await page.evaluate(({ target, selectors, full }) => {
+    const sx = window.scrollX, sy = window.scrollY;
+    const box = (r) => ({ x: r.left + sx, y: r.top + sy, w: r.width, h: r.height });
+    let area;
+    if (target) {
+      const el = document.querySelector(target);
+      if (!el) return null;
+      area = box(el.getBoundingClientRect());
+    } else if (full) {
+      area = { x: 0, y: 0, w: document.documentElement.clientWidth, h: document.documentElement.scrollHeight };
+    } else {
+      area = { x: sx, y: sy, w: window.innerWidth, h: window.innerHeight };
+    }
+    const total = area.w * area.h;
+    if (!total) return null;
+    return selectors.map((sel) => {
+      let covered = 0;
+      for (const el of document.querySelectorAll(sel)) {
+        const b = box(el.getBoundingClientRect());
+        const w = Math.min(area.x + area.w, b.x + b.w) - Math.max(area.x, b.x);
+        const h = Math.min(area.y + area.h, b.y + b.h) - Math.max(area.y, b.y);
+        if (w > 0 && h > 0) covered += w * h;
+      }
+      return { sel, share: Math.min(1, covered / total) };
+    });
+  }, { target: route.selector ?? null, selectors, full });
+  for (const { sel, share } of shares ?? []) {
+    if (share > limit) {
+      throw new Error(`Mask "${sel}" would cover ${Math.round(share * 100)}% of this screen, over the ${Math.round(limit * 100)}% limit: narrow it to the element it is for (for example "#section ${sel}", or a route's own "mask")`);
+    }
+  }
+}
+
+function colourShare(file, hex) {
+  const png = PNG.sync.read(fs.readFileSync(file));
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  let hits = 0;
+  for (let i = 0; i < png.data.length; i += 4) {
+    if (png.data[i] === r && png.data[i + 1] === g && png.data[i + 2] === b) hits += 1;
+  }
+  return hits / (png.width * png.height);
+}
+
 function pick(list, names) {
   return names ? list.filter((x) => names.includes(x.name)) : list;
 }
@@ -110,6 +187,21 @@ async function openContext(side, theme, vp, browser) {
   for (const pattern of blockUrls) await context.route(pattern, (r) => r.abort());
   if (theme.cookies) {
     await context.addCookies(Object.entries(theme.cookies).map(([name, value]) => ({ name, value, url: sites[side] })));
+  }
+  // Random content (generated boards, shuffled lists, random ids) gets the same
+  // seed on both sides, so it draws the same and needs no mask. Off with
+  // "seed_random": false; pick the seed with "random_seed".
+  if (config.seed_random !== false) {
+    await context.addInitScript((seed) => {
+      let a = seed >>> 0;
+      Math.random = () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }, config.random_seed ?? 1);
   }
   if (theme.local_storage) {
     await context.addInitScript((items) => {
@@ -149,19 +241,34 @@ async function shootOne(side, tabs, route, vp, item, theme, browser) {
       throw new Error(`Ended on the sign-in page (${out.final_path}) instead of ${route.path}: check the "${loginFor(route)}" login`);
     }
     await page.waitForTimeout(route.wait_ms ?? waitMs);
-    const mask = [...(config.mask ?? []), ...(route.mask ?? [])].map((s) => page.locator(s));
+    const maskSelectors = [...(config.mask ?? []), ...(route.mask ?? [])];
+    const mask = maskSelectors.map((s) => page.locator(s));
+    const limit = route.max_mask_share ?? maxMaskShare;
     const file = path.join(outDir, `${item.key}__${side}.png`);
     if (route.selector) {
-      await page.locator(route.selector).first().screenshot({ path: file, mask, animations: 'disabled' });
+      await page.locator(route.selector).first().scrollIntoViewIfNeeded();
+      await hideStuckBars(page, route.selector);
+    }
+    await checkMaskShare(page, route, maskSelectors, limit);
+    if (route.selector) {
+      await page.locator(route.selector).first().screenshot({ path: file, mask, maskColor, animations: 'disabled' });
     } else {
       const full = route.full_page ?? config.full_page ?? true;
       const height = full
         ? Math.min(maxHeight, await page.evaluate(() => document.documentElement.scrollHeight))
         : vp.height;
       await page.screenshot({
-        path: file, mask, animations: 'disabled', fullPage: full,
+        path: file, mask, maskColor, animations: 'disabled', fullPage: full,
         clip: full ? { x: 0, y: 0, width: vp.width, height: Math.max(height, vp.height) } : undefined,
       });
+    }
+    // Backstop for what the box check can't see (fixed layers, odd stacking): refuse a
+    // picture that is mostly mask colour, whatever put it there.
+    if (maskSelectors.length) {
+      const share = colourShare(file, maskColor);
+      if (share > limit) {
+        throw new Error(`${Math.round(share * 100)}% of this screen is mask colour, over the ${Math.round(limit * 100)}% limit: narrow the mask (${maskSelectors.join(', ')})`);
+      }
     }
     out.file = path.basename(file);
     out.status = out.http >= 400 ? 'http-error' : 'ok';
