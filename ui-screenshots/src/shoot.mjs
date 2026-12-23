@@ -36,6 +36,20 @@ const navTimeout = (config.timeout_seconds ?? 45) * 1000;
 // max_mask_share when hiding most of that one screen really is the intent.
 const maxMaskShare = config.max_mask_share ?? 0.25;
 const maskColor = config.mask_color ?? '#FF00FF';
+// A bare element type ("canvas", "video", "img") masks every one on every screen,
+// which has hidden whole globes, maps and boards. Masks must name the element.
+for (const sel of [...(config.mask ?? []), ...(config.routes ?? []).flatMap((r) => r.mask ?? [])]) {
+  if (/^[a-z][a-z0-9-]*$/i.test(sel.trim())) {
+    throw new Error(`Mask "${sel}" names an element type, so it hides every ${sel} on every screen. Name the one element instead (an id or class, scoped to its section).`);
+  }
+}
+// Still loading: a shot is retried until none of these is visible in it, and
+// refused if one still is, so a spinner or skeleton is never compared.
+const loadingSelectors = [
+  '[aria-busy="true"]', '[data-loading="true"]',
+  ...(config.loading_selectors ?? []),
+];
+const loadingWaitMs = (config.loading_seconds ?? 15) * 1000;
 const idleTimeout = (config.idle_seconds ?? 8) * 1000;
 
 const freezeCss = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;
@@ -95,6 +109,28 @@ async function runActions(page, actions = []) {
     else if (a.scroll_to) await page.locator(a.scroll_to).first().scrollIntoViewIfNeeded();
     else if (a.wait) await page.waitForTimeout(a.wait);
     else throw new Error(`Unknown action ${JSON.stringify(a)}`);
+  }
+}
+
+async function waitForLoaded(page, target, selectors) {
+  const deadline = Date.now() + loadingWaitMs;
+  for (;;) {
+    const busy = await page.evaluate(({ target, selectors }) => {
+      const root = target ? document.querySelector(target) : document.body;
+      if (!root) return null;
+      const r = root.getBoundingClientRect();
+      for (const sel of selectors) {
+        for (const el of document.querySelectorAll(sel)) {
+          const b = el.getBoundingClientRect();
+          const shown = b.width > 0 && b.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+          if (shown && (root.contains(el) || el.contains(root) || (b.bottom > r.top && b.top < r.bottom))) return sel;
+        }
+      }
+      return null;
+    }, { target: target ?? null, selectors });
+    if (!busy) return;
+    if (Date.now() > deadline) throw new Error(`Still loading after ${loadingWaitMs / 1000}s ("${busy}" is showing): the shot would compare a loading state`);
+    await page.waitForTimeout(500);
   }
 }
 
@@ -203,6 +239,9 @@ async function openContext(side, theme, vp, browser) {
       };
     }, config.random_seed ?? 1);
   }
+  // A fixed clock ("fixed_time": an ISO date) for screens that print dates or
+  // "5 minutes ago". Opt-in, since a clock in the past can expire a sign-in.
+  if (config.fixed_time) await context.clock.setFixedTime(new Date(config.fixed_time));
   if (theme.local_storage) {
     await context.addInitScript((items) => {
       for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v);
@@ -241,6 +280,7 @@ async function shootOne(side, tabs, route, vp, item, theme, browser) {
       throw new Error(`Ended on the sign-in page (${out.final_path}) instead of ${route.path}: check the "${loginFor(route)}" login`);
     }
     await page.waitForTimeout(route.wait_ms ?? waitMs);
+    await waitForLoaded(page, route.selector, [...loadingSelectors, ...(route.loading_selectors ?? [])]);
     const maskSelectors = [...(config.mask ?? []), ...(route.mask ?? [])];
     const mask = maskSelectors.map((s) => page.locator(s));
     const limit = route.max_mask_share ?? maxMaskShare;

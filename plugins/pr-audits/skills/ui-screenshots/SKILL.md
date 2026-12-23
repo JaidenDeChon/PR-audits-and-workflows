@@ -27,7 +27,10 @@ If they're missing, set them up in **their own PR** (not mixed into the UI PR), 
 - **Has deploy previews** (Netlify, Vercel, a GitHub Pages PR preview): `before_url` is production, `after_url` is the preview address with `{pr}` in it, and `wait_for` is the name of the check or commit status that says the preview deployed (`deploy/netlify` for Netlify, the job name for a GitHub Actions preview). Read a recent PR's checks to get the exact name.
 - **No deploy previews:** `mode: build` in the workflow, with the repo's own install, build and start commands. Give the job the same environment and secrets its E2E job uses, so the app has data.
 - **Themes:** how the app picks its theme decides the setting: `color_scheme` for apps that follow the system, `local_storage` for a key such as `nuxt-color-mode`, `cookies` for a theme cookie.
-- **Random or live content** (generated boards, shuffled lists, clocks, live counts): the check seeds `Math.random` the same on both sides and turns on reduced motion, so most of it draws the same with no setting. Only when that isn't enough, mask the smallest element that changes, scoped to the one screen that has it: a route's own `mask`, with a selector that matches nothing else on the page (`#life .life-grid`, not `.life-grid` when the same component also draws the hero). Never mask a whole demo, board or section, since that hides the very thing the pair is for. The check refuses any shot where a mask would cover more than a quarter of it (`max_mask_share`).
+- **Random or live content** (generated boards, shuffled lists, clocks, live counts): the check seeds `Math.random` the same on both sides and turns on reduced motion, so most of it draws the same with no setting. Only when that isn't enough, mask the smallest element that changes, scoped to the one screen that has it: a route's own `mask`, with a selector that matches nothing else on the page (`#life .life-grid`, not `.life-grid` when the same component also draws the hero). Never mask a whole demo, board, globe, map or section, since that hides the very thing the pair is for, and never mask by element type (`canvas`, `video`, `img`): the check refuses both, a mask that would cover more than a quarter of a shot (`max_mask_share`) and a bare element-type selector. Turned-off animations and seeded randomness keep canvases steady without a mask.
+- **Dates and "5 minutes ago":** set `fixed_time` to an ISO date so both sides print the same clock. It's off by default, because a clock in the past can expire a sign-in.
+- **Loading states:** the check waits for `[aria-busy="true"]` and `[data-loading="true"]` to clear and refuses a shot that still shows one. Add the app's own spinner or skeleton selectors to `loading_selectors`.
+- **Signed-in or fake data:** both sides sign in as the same test login and read the same data. Stand-in data for screenshots goes in once and is used for before and after alike; never build the two sides from different sessions or seeds.
 
 Tell the author the setup PR has to merge first, and give its link.
 
@@ -94,3 +97,13 @@ Stop on that piece and name it exactly:
 ### 7. If the check can't run
 
 When a repo can't take the workflow at all, take the shots with your browser tool (save each screenshot as a file), attach them to your reply in the Claude thread doing the work, so the author sees them there, and say in the PR description that the pairs are in that thread. Never paste image markup into GitHub from your side.
+
+Hand-taken pairs follow the same rules the check enforces, because nothing enforces them for you:
+
+- the same window size, theme, scroll position and state on both sides, and the same crop (the same element, or the same region), so the only differences are the change;
+- the whole element in frame, nothing cut off at the edge of the window;
+- no loading state: wait until spinners and skeletons are gone on both sides;
+- the same data on both sides: the same login, the same stand-in records, the same seed;
+- no host overlays: hide deploy-preview bars (Netlify's drawer, Vercel's toolbar) and cookie banners first;
+- no sticky header painted over the middle of a section;
+- then open every picture and look, as in step 4.
