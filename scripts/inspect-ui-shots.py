@@ -43,8 +43,10 @@ body = got.stdout
 section = re.search(r'<!-- ui-screenshots:start -->([\s\S]*?)<!-- ui-screenshots:end -->', body)
 if not section:
     sys.exit(f'PR {pr} has no UI screenshots section yet.')
-# Public repos link raw.githubusercontent.com/<repo>/<sha>/..., private ones github.com/<repo>/blob/<sha>/...
-refs = sorted(set(re.findall(rf'(?:raw\.githubusercontent\.com/{re.escape(repo)}|github\.com/{re.escape(repo)}/blob)/([0-9a-f]{{7,40}})/([^?"\s)]+\.png)', section.group(1), re.I)))
+# The check has linked pictures as github.com/<repo>/blob/<commit>/<path> and as
+# raw.githubusercontent.com/<repo>/<commit>/<path>; read both.
+r = re.escape(repo)
+refs = sorted(set(re.findall(rf'(?:github\.com/{r}/blob|raw\.githubusercontent\.com/{r})/([0-9a-f]{{7,40}})/([^?"\s)]+\.png)', section.group(1), re.I)))
 refs = [(c, p) for c, p in refs if not p.endswith('__diff.png')]
 if not refs:
     sys.exit(f'PR {pr}: the screenshots section shows no pictures.')
