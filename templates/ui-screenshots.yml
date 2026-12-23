@@ -32,9 +32,9 @@ on:
         required: true
 
 permissions:
-  contents: write        # pushes the images to the ui-screenshots branch
-  pull-requests: write   # writes the description and the ready label
-  issues: write          # the ready comment and label
+  contents: write # pushes the images to the ui-screenshots branch
+  pull-requests: write # writes the description and the ready label
+  issues: write # the ready comment and label
   checks: read
   statuses: read
 
