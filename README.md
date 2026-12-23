@@ -47,7 +47,7 @@ Every PR that changes what users can see gets a **UI screenshots** check:
 
 1. It waits for the PR's deploy preview (or, in build mode, builds the base and head commits on the runner).
 2. It screenshots every page listed in `.github/ui-screenshots.json`, at each width and theme, on before (production or base) and after (preview or head), in the same state.
-3. It compares each pair pixel by pixel and writes the ones that look different into the PR description, between `<!-- ui-screenshots:start -->` and `<!-- ui-screenshots:end -->`. Images are saved on a `ui-screenshots` branch, so PR branches stay clean and the images still load after merge. Screens that look the same are listed by name.
+3. It compares each pair pixel by pixel and writes the ones that look different into the PR description, between `<!-- ui-screenshots:start -->` and `<!-- ui-screenshots:end -->`. Images are saved on a `ui-screenshots` branch, so PR branches stay clean and the images still load after merge. Screens that look the same are listed by name. After writing, the check reads GitHub's rendering of the description and its comments back, opens every picture it wrote, and fails if one is missing or doesn't load. A PR where no screen changed gets no pictures and passes.
 4. Once every other check on the commit has passed, it adds the `ready-for-merge` label and a comment, which notifies you. A new push takes the label off.
 
 The check fails when a listed page couldn't be captured, including pages that need a sign-in when the repo has no `UI_SHOTS_EMAIL` and `UI_SHOTS_PASSWORD` secrets.

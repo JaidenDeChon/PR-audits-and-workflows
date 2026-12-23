@@ -10,12 +10,12 @@ const api = env('GITHUB_API_URL', 'https://api.github.com');
 const token = env('GH_TOKEN');
 export const repo = env('GITHUB_REPOSITORY');
 
-export async function gh(method, path, body) {
+export async function gh(method, path, body, accept = 'application/vnd.github+json') {
   const res = await fetch(`${api}${path}`, {
     method,
     headers: {
       authorization: `Bearer ${token}`,
-      accept: 'application/vnd.github+json',
+      accept,
       'x-github-api-version': '2022-11-28',
       ...(body ? { 'content-type': 'application/json' } : {}),
     },

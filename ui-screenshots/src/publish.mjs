@@ -10,7 +10,7 @@
 //      LOGIN_ENV_NAMES (for the message when a sign-in is missing)
 import fs from 'node:fs';
 import path from 'node:path';
-import { env, gh, ghAll, repo, readJson, setOutput, summary } from './lib.mjs';
+import { env, gh, ghAll, repo, readJson, setOutput, summary, sleep } from './lib.mjs';
 
 const pr = env('PR_NUMBER');
 const sha = env('HEAD_SHA');
@@ -142,7 +142,50 @@ for (let n = 0; n < Math.max(commentChunks.length, comments.length); n += 1) {
 }
 summary(section.replace(/<!--[^>]*-->/g, ''));
 
-const complete = failed.length === 0 && (!failOnMissing || needsLogin.length === 0);
+// Check the pictures the way a reader gets them: GitHub's own rendering of the
+// description and this check's comments must show every image the check wrote,
+// and every image address must answer with a picture. Anything else fails the
+// check. A PR where no screen changed has no pictures and passes.
+const expected = [...new Set([section, ...commentChunks.map((c) => c.join('\n'))].join('\n').match(/<img src="[^"]+"/g)?.map((t) => t.slice(10, -1)) ?? [])];
+const html = 'application/vnd.github.html+json';
+const renderedParts = [(await gh('GET', `/repos/${repo}/pulls/${pr}`, undefined, html)).body_html ?? ''];
+for (const c of await ghAll(`/repos/${repo}/issues/${pr}/comments`)) {
+  if (c.body?.startsWith(MORE)) renderedParts.push((await gh('GET', `/repos/${repo}/issues/comments/${c.id}`, undefined, html)).body_html ?? '');
+}
+const shownTags = renderedParts.join('\n').match(/<img\b[^>]*>/g) ?? [];
+const broken = [];
+for (const src of expected) {
+  const file = src.split('?')[0].split('/').pop();
+  if (!shownTags.some((tag) => tag.includes(file))) { broken.push(`${file}: GitHub doesn't show it in the PR`); continue; }
+  let ok = false;
+  let why = '';
+  // The screenshots branch was pushed seconds ago, so give it a few tries.
+  for (let attempt = 1; attempt <= 6 && !ok; attempt += 1) {
+    try {
+      const res = repoInfo?.private
+        // A private repo's pictures open only for signed-in readers: fetch the file with the job's token.
+        ? await fetch(`${env('GITHUB_API_URL', 'https://api.github.com')}/repos/${repo}/contents/${shotsDir}/${file}?ref=${shotsCommit}`,
+          { headers: { authorization: `Bearer ${env('GH_TOKEN')}`, accept: 'application/vnd.github.raw' } })
+        : await fetch(src, { redirect: 'follow' });
+      const bytes = res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array();
+      const png = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+      ok = res.ok && png;
+      why = `HTTP ${res.status}, ${bytes.length} bytes${res.ok && !png ? ', not a PNG' : ''}`;
+    } catch (err) {
+      why = String(err.message ?? err);
+    }
+    if (!ok) await sleep(attempt * 5000);
+  }
+  if (!ok) broken.push(`${file}: ${why}`);
+}
+if (broken.length) {
+  console.log(`::error::${broken.length} screenshot(s) don't show in the PR:\n${broken.join('\n')}`);
+  summary(`**${broken.length} screenshot(s) don't show in the PR:**\n\n${broken.map((b) => `- ${b}`).join('\n')}`);
+} else {
+  console.log(`All ${expected.length} pictures show in the PR and load.`);
+}
+
+const complete = broken.length === 0 && failed.length === 0 && (!failOnMissing || needsLogin.length === 0);
 setOutput('complete', complete ? 'true' : 'false');
 setOutput('changed', String(changed.length + fresh.length));
 console.log(`Description updated: ${changed.length} changed, ${fresh.length} new, ${same.length} same, ${needsLogin.length} need sign-in, ${failed.length} failed`);
