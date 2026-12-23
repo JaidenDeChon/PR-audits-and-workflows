@@ -73,10 +73,7 @@ const pairBlock = (i) => {
   out.push('');
   return out.join('\n');
 };
-// A screen that looks the same still shows: one picture, since before and after
-// match. So the PR always shows every screen the check took, as images.
-const sameBlock = (i) => [`### ${label(i)} (looks the same)`, '', img(i.after, `${label(i)}, before and after match`), ''].join('\n');
-const pairs = [...changed, ...fresh].map(pairBlock).concat(same.filter((i) => i.after).map(sameBlock));
+const pairs = [...changed, ...fresh].map(pairBlock);
 lines.push('__PAIRS__');
 if (needsLogin.length) {
   lines.push(
@@ -89,6 +86,10 @@ if (failed.length) {
   lines.push('**Couldn\'t be taken:**');
   for (const i of failed) lines.push(`- ${label(i)}: ${i.error ?? `${i.result}, HTTP ${i.before_http ?? i.http}`}`);
   lines.push('');
+}
+if (same.length) {
+  lines.push('<details><summary>Screens that look the same</summary>', '');
+  lines.push(same.map(label).join('; '), '', '</details>', '');
 }
 const pull = await gh('GET', `/repos/${repo}/pulls/${pr}`);
 const re = /<!-- ui-screenshots:start -->[\s\S]*?<!-- ui-screenshots:end -->/;
@@ -142,8 +143,9 @@ for (let n = 0; n < Math.max(commentChunks.length, comments.length); n += 1) {
 summary(section.replace(/<!--[^>]*-->/g, ''));
 
 // Check the pictures the way a reader gets them: GitHub's own rendering of the
-// description and this check's comments must show every image, and every image
-// address must answer with a picture. Anything else fails the check.
+// description and this check's comments must show every image the check wrote,
+// and every image address must answer with a picture. Anything else fails the
+// check. A PR where no screen changed has no pictures and passes.
 const expected = [...new Set([section, ...commentChunks.map((c) => c.join('\n'))].join('\n').match(/<img src="[^"]+"/g)?.map((t) => t.slice(10, -1)) ?? [])];
 const html = 'application/vnd.github.html+json';
 const renderedParts = [(await gh('GET', `/repos/${repo}/pulls/${pr}`, undefined, html)).body_html ?? ''];
@@ -176,7 +178,6 @@ for (const src of expected) {
   }
   if (!ok) broken.push(`${file}: ${why}`);
 }
-if (!expected.length && items.some((i) => i.after)) broken.push('the PR shows no pictures at all');
 if (broken.length) {
   console.log(`::error::${broken.length} screenshot(s) don't show in the PR:\n${broken.join('\n')}`);
   summary(`**${broken.length} screenshot(s) don't show in the PR:**\n\n${broken.map((b) => `- ${b}`).join('\n')}`);
