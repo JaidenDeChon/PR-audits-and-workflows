@@ -7,6 +7,8 @@ description: Makes sure a pull request that changes what users can see carries b
 
 Every PR that changes what users can see shows a before and after pair for **every** visible change, in its description, and has every check passing before it goes to the author. This skill is how that happens, every time.
 
+**The pairs show as images, every time.** The author reads them in the PR description or a PR comment, as pictures. A link to a screenshots folder, a list of file names or a note that the pairs are somewhere else does not count, and neither does a thread in Claude. A PR whose pairs aren't shown as images is not ready.
+
 ## Why it's a GitHub check and not something you do by hand
 
 Two things stop a Claude session from doing it directly, and neither is worth fighting:
@@ -76,7 +78,8 @@ A picture that fails any of these is a broken pair, the same as a missing one: f
 The PR is ready for the author's last step when:
 
 - it has the `ready-for-merge` label and the check's ready comment, which means the screenshots are complete and every other check passed on the head commit;
-- you have opened and looked at every picture in the description, as step 4 says, and every pair shows its screen; and
+- you have opened and looked at every picture in the description, as step 4 says, and every pair shows its screen;
+- you have opened the PR page and the pairs show there as images, not as links or file names; and
 - nothing in the description asks the author to do, set or decide anything else first.
 
 Then report it to the author with its link: "PR N is ready for your merge: before and after screenshots are in the description and every check passed." Mark the task as ready for their review.
@@ -96,7 +99,13 @@ Stop on that piece and name it exactly:
 
 ### 7. If the check can't run
 
-When a repo can't take the workflow at all, take the shots with your browser tool (save each screenshot as a file), attach them to your reply in the Claude thread doing the work, so the author sees them there, and say in the PR description that the pairs are in that thread. Never paste image markup into GitHub from your side.
+When a repo can't take the workflow, the pairs still go into the description as images, written by a GitHub Actions run, never by you:
+
+1. Take the pairs in a one-off GitHub Actions job (it has a browser; the Claude workspace doesn't). Build or serve before and after there, with stand-in data where a screen needs an account, and commit the images to the PR branch or a side branch.
+2. In the same job, or a second one, use `GITHUB_TOKEN` with `pull-requests: write` to write the pairs into the PR description between `<!-- ui-screenshots:start -->` and `<!-- ui-screenshots:end -->`, one Before and After table per change, each image an `<img>` whose `src` is `https://github.com/<owner>/<repo>/blob/<commit>/<path>?raw=true`, the same format `ui-screenshots/src/publish.mjs` writes. Pin the commit so the images don't change under the author. Leave the markers in the description first, so the job only fills them in.
+3. Open the PR page in your browser and check that the images show. If a picture is a broken image or a plain link, the pair is missing.
+
+Never paste image markup into GitHub from your side, and never hand the author a folder link or file names in place of the pictures. If no Actions run can write them, the PR is not ready: say so and name what's stopping it.
 
 Hand-taken pairs follow the same rules the check enforces, because nothing enforces them for you:
 
