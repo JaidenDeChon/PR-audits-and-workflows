@@ -16,6 +16,8 @@ Two things stop a Claude session from doing it directly, and neither is worth fi
 
 The **UI screenshots** check (`ui-screenshots/` in this repo) runs on GitHub's own runner instead. It takes the shots, saves them to the repo's `ui-screenshots` branch, writes them into the description between `<!-- ui-screenshots:start -->` and `<!-- ui-screenshots:end -->`, and adds the `ready-for-merge` label plus a comment once every other check has passed. A comment from the check notifies the PR's author on GitHub.
 
+The pictures always show as images, never as links to them or to a folder: every pair that looks different goes into the description, and when the description runs out of room the rest go into PR comments from the check, also as images. Never hand the author a link to screenshots in place of the pictures.
+
 ## Steps
 
 ### 1. Make sure the repo has the check

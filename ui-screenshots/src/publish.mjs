@@ -1,28 +1,37 @@
 // Writes the before and after screenshots into the PR description, between
 // <!-- ui-screenshots:start --> and <!-- ui-screenshots:end -->, replacing the
-// section from earlier runs. Images are served from the screenshots branch.
+// section from earlier runs. Every pair that looks different shows as two
+// images, never as a link: pairs that don't fit in the description go into one
+// or more PR comments, also as images. Images are served from the screenshots
+// branch.
 //
 // Env: GH_TOKEN, PR_NUMBER, HEAD_SHA, OUT_DIR, SHOTS_BRANCH, SHOTS_COMMIT,
-//      SHOTS_DIR (folder on that branch), MAX_PAIRS, FAIL_ON_MISSING,
+//      SHOTS_DIR (folder on that branch), FAIL_ON_MISSING,
 //      LOGIN_ENV_NAMES (for the message when a sign-in is missing)
 import fs from 'node:fs';
 import path from 'node:path';
-import { env, gh, repo, readJson, setOutput, summary } from './lib.mjs';
+import { env, gh, ghAll, repo, readJson, setOutput, summary } from './lib.mjs';
 
 const pr = env('PR_NUMBER');
 const sha = env('HEAD_SHA');
 const outDir = env('OUT_DIR');
 const shotsCommit = env('SHOTS_COMMIT');
 const shotsDir = env('SHOTS_DIR');
-const maxPairs = Number(env('MAX_PAIRS', '30'));
 const failOnMissing = env('FAIL_ON_MISSING', 'true') === 'true';
 const loginNames = env('LOGIN_ENV_NAMES', 'UI_SHOTS_EMAIL and UI_SHOTS_PASSWORD');
 const width = env('IMAGE_WIDTH', '420');
 
 const { sites, items } = readJson(path.join(outDir, 'manifest.json'));
 const local = /^http:\/\/127\.0\.0\.1/.test(sites.after);
-const url = (file) => `https://github.com/${repo}/blob/${shotsCommit}/${shotsDir}/${file}?raw=true`;
-const img = (file, alt) => `<a href="${url(file)}"><img src="${url(file)}" width="${width}" alt="${alt}"></a>`;
+// A public repo's images load straight from raw.githubusercontent.com, which
+// GitHub's web pages, mobile apps and notification mails all show. A private
+// repo's raw files need a sign-in, so there the blob link (which GitHub's own
+// pages resolve for anyone with access) is used.
+const repoInfo = await gh('GET', `/repos/${repo}`);
+const url = repoInfo?.private
+  ? (file) => `https://github.com/${repo}/blob/${shotsCommit}/${shotsDir}/${file}?raw=true`
+  : (file) => `https://raw.githubusercontent.com/${repo}/${shotsCommit}/${shotsDir}/${file}`;
+const img = (file, alt) => `<img src="${url(file)}" width="${width}" alt="${alt}">`;
 const label = (i) => `${i.route} · ${i.viewport} · ${i.theme}`;
 const by = (r) => items.filter((i) => i.result === r);
 
@@ -53,24 +62,19 @@ const tally = [
 lines.push(`**${items.length} screens checked:** ${tally.join(', ')}.`);
 lines.push('');
 
-let shown = 0;
-for (const i of [...changed, ...fresh]) {
-  if (shown >= maxPairs) break;
-  shown += 1;
-  lines.push(`### ${label(i)}${i.result === 'new' ? ' (new page)' : ''}`);
-  lines.push('');
-  if (i.result === 'new') {
-    lines.push('| After |', '|---|', `| ${img(i.after, `${label(i)} after`)} |`);
-  } else {
-    lines.push('| Before | After |', '|---|---|', `| ${img(i.before, `${label(i)} before`)} | ${img(i.after, `${label(i)} after`)} |`);
-    lines.push('', `<sub>${i.changed_pixels.toLocaleString('en-US')} pixels differ · [highlighted differences](${url(i.diff)})</sub>`);
+// One block per pair, both images side by side.
+const pairBlock = (i) => {
+  const out = [`### ${label(i)}${i.result === 'new' ? ' (new page)' : ''}`, ''];
+  if (i.result === 'new') out.push('| After |', '|---|', `| ${img(i.after, `${label(i)} after`)} |`);
+  else {
+    out.push('| Before | After |', '|---|---|', `| ${img(i.before, `${label(i)} before`)} | ${img(i.after, `${label(i)} after`)} |`);
+    out.push('', `<sub>${i.changed_pixels.toLocaleString('en-US')} pixels differ</sub>`);
   }
-  lines.push('');
-}
-const hidden = changed.length + fresh.length - shown;
-if (hidden > 0) {
-  lines.push(`${hidden} more pairs are in [the screenshots folder](https://github.com/${repo}/tree/${shotsCommit}/${shotsDir}).`, '');
-}
+  out.push('');
+  return out.join('\n');
+};
+const pairs = [...changed, ...fresh].map(pairBlock);
+lines.push('__PAIRS__');
 if (needsLogin.length) {
   lines.push(
     `**Not taken, needs a test sign-in:** ${needsLogin.map(label).join('; ')}. ` +
@@ -87,18 +91,55 @@ if (same.length) {
   lines.push('<details><summary>Screens that look the same</summary>', '');
   lines.push(same.map(label).join('; '), '', '</details>', '');
 }
-lines.push('<!-- ui-screenshots:end -->');
-const section = lines.join('\n');
-
 const pull = await gh('GET', `/repos/${repo}/pulls/${pr}`);
-let body = pull.body ?? '';
 const re = /<!-- ui-screenshots:start -->[\s\S]*?<!-- ui-screenshots:end -->/;
+const original = pull.body ?? '';
+
+// GitHub caps a description or comment at 65,536 characters. Fill the
+// description first, then put the remaining pairs in comments.
+const LIMIT = 60000;
+const overhead = original.replace(re, '').length + lines.join('\n').length + 400;
+const inBody = [];
+const rest = [...pairs];
+let used = overhead;
+while (rest.length && used + rest[0].length + 1 <= LIMIT) {
+  used += rest[0].length + 1;
+  inBody.push(rest.shift());
+}
+const commentChunks = [];
+for (const block of rest) {
+  const last = commentChunks[commentChunks.length - 1];
+  if (last && last.join('\n').length + block.length + 1 <= LIMIT) last.push(block);
+  else commentChunks.push([block]);
+}
+
+const tailLines = [];
+if (commentChunks.length) {
+  tailLines.push(`The other ${rest.length} pairs are in the ${commentChunks.length === 1 ? 'comment' : `${commentChunks.length} comments`} below, as images.`, '');
+}
+const sectionLines = [lines[0], ...lines.slice(1, lines.indexOf('__PAIRS__')), ...inBody, ...tailLines, ...lines.slice(lines.indexOf('__PAIRS__') + 1), '<!-- ui-screenshots:end -->'];
+const section = sectionLines.join('\n');
+
+let body = original;
 if (re.test(body)) body = body.replace(re, section);
 else {
   const footer = body.search(/\n---\n_Generated by \[Claude Code\]/);
   body = footer >= 0 ? `${body.slice(0, footer)}\n\n${section}\n${body.slice(footer)}` : `${body}\n\n${section}\n`;
 }
 await gh('PATCH', `/repos/${repo}/pulls/${pr}`, { body });
+
+// Overflow comments: edit this check's earlier ones in place, add more if
+// needed, and empty the ones no longer used so stale pictures don't linger.
+const MORE = '<!-- ui-screenshots:more -->';
+const comments = (await ghAll(`/repos/${repo}/issues/${pr}/comments`)).filter((c) => c.body?.startsWith(MORE));
+for (let n = 0; n < Math.max(commentChunks.length, comments.length); n += 1) {
+  const chunk = commentChunks[n];
+  const text = chunk
+    ? [MORE, `## Before and after screenshots, part ${n + 2}`, '', `Taken on ${sha.slice(0, 7)}.`, '', ...chunk].join('\n')
+    : [MORE, `_Screenshots from an earlier commit; the latest are in the description._`].join('\n');
+  if (comments[n]) await gh('PATCH', `/repos/${repo}/issues/comments/${comments[n].id}`, { body: text });
+  else if (chunk) await gh('POST', `/repos/${repo}/issues/${pr}/comments`, { body: text });
+}
 summary(section.replace(/<!--[^>]*-->/g, ''));
 
 const complete = failed.length === 0 && (!failOnMissing || needsLogin.length === 0);
