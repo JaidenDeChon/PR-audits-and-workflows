@@ -135,6 +135,12 @@ async function shootOne(side, tabs, route, vp, item, theme, browser) {
     await page.addStyleTag({ content: freezeCss + hideCss });
     await page.evaluate(() => document.fonts?.ready);
     await runActions(page, route.actions);
+    out.final_path = new URL(page.url()).pathname;
+    // A signed-in screen that ends on the sign-in page means the login didn't take.
+    if (route.auth && auth?.login_path && auth.login_path !== '/' && out.final_path.startsWith(auth.login_path)
+        && !route.path.startsWith(auth.login_path)) {
+      throw new Error(`Ended on the sign-in page (${out.final_path}) instead of ${route.path}: check the "${loginFor(route)}" login`);
+    }
     await page.waitForTimeout(route.wait_ms ?? waitMs);
     const mask = [...(config.mask ?? []), ...(route.mask ?? [])].map((s) => page.locator(s));
     const file = path.join(outDir, `${item.key}__${side}.png`);
