@@ -204,8 +204,9 @@ runs:
           if git fetch -q --depth=1 origin "$BRANCH" 2>/dev/null; then git checkout -q -B "$BRANCH" FETCH_HEAD; else git checkout -q --orphan "$BRANCH"; git rm -rq --cached . 2>/dev/null || true
             printf '# UI screenshots\n\nBefore and after images for pull requests, written by the UI screenshots check. Nothing else lives here; old folders can be deleted.\n' > README.md; git add README.md; fi
           mkdir -p "$dir"
-          # Only the pairs worth showing: changed, new, and anything that failed to compare.
-          jq -r '.items[] | select(.result=="changed" or .result=="new") | .before, .after, .diff | select(. != null)' "$out/manifest.json" | sort -u | while read -r f; do cp "$out/$f" "$dir/"; done
+          # Changed and new pairs, plus one picture of each screen that looks the same,
+          # so the description always shows what was taken.
+          jq -r '.items[] | (select(.result=="changed" or .result=="new") | .before, .after, .diff), (select(.result=="same") | .after) | select(. != null)' "$out/manifest.json" | sort -u | while read -r f; do cp "$out/$f" "$dir/"; done
           cp "$out/manifest.json" "$dir/"
           git add -A "$dir" README.md 2>/dev/null || git add -A "$dir"
           git commit -qm "Screenshots for #$PR at $SHORT" || true

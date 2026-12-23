@@ -71,12 +71,14 @@ Read the description's screenshots section and hold it against your list from st
 
 A picture that fails any of these is a broken pair, the same as a missing one: fix the route or the settings and push again. Say in your report that you looked at every pair, and how many there were.
 
+**The pictures must show on GitHub, every time.** The check puts a picture of every screen it took into the description: the changed and new pairs, and one picture of each screen that looks the same (open when nothing changed). It then reads GitHub's own rendering of the description back and opens every image, and fails if one is missing from the rendered page or doesn't load. A section with no pictures is never done, whatever its counts say. Check it yourself too: `gh api repos/<owner>/<repo>/pulls/<n> -H "Accept: application/vnd.github.html+json" --jq .body_html` must show an `<img>` for each picture. File names, links or a table of names in place of pictures don't count. A pair you took any other way (a one-off job, step 7) goes into the description only through a GitHub Actions run, never through text you write.
+
 ### 5. Say when it's ready
 
 The PR is ready for the author's last step when:
 
 - it has the `ready-for-merge` label and the check's ready comment, which means the screenshots are complete and every other check passed on the head commit;
-- you have opened and looked at every picture in the description, as step 4 says, and every pair shows its screen; and
+- the description shows the pictures themselves (GitHub's rendering has an image for each), and you have opened and looked at every one, as step 4 says, and every pair shows its screen; and
 - nothing in the description asks the author to do, set or decide anything else first.
 
 Then report it to the author with its link: "PR N is ready for your merge: before and after screenshots are in the description and every check passed." Mark the task as ready for their review.

@@ -83,9 +83,21 @@ if (failed.length) {
   for (const i of failed) lines.push(`- ${label(i)}: ${i.error ?? `${i.result}, HTTP ${i.before_http ?? i.http}`}`);
   lines.push('');
 }
+// Screens that look the same still get their picture, so the description shows
+// every screen that was taken, never just a list of names. With nothing changed,
+// they are the whole point of the section and start open.
 if (same.length) {
-  lines.push('<details><summary>Screens that look the same</summary>', '');
-  lines.push(same.map(label).join('; '), '', '</details>', '');
+  const open = changed.length + fresh.length === 0 ? ' open' : '';
+  lines.push(`<details${open}><summary>${same.length} screens that look the same (one picture each, before and after match)</summary>`, '');
+  const maxSame = Number(env('MAX_SAME', '120'));
+  for (const i of same.slice(0, maxSame)) {
+    if (!i.after) continue;
+    lines.push(`**${label(i)}**`, '', img(i.after, `${label(i)}`), '');
+  }
+  if (same.length > maxSame) {
+    lines.push(`${same.length - maxSame} more are in [the screenshots folder](https://github.com/${repo}/tree/${shotsCommit}/${shotsDir}).`, '');
+  }
+  lines.push('</details>', '');
 }
 lines.push('<!-- ui-screenshots:end -->');
 const section = lines.join('\n');
@@ -101,7 +113,52 @@ else {
 await gh('PATCH', `/repos/${repo}/pulls/${pr}`, { body });
 summary(section.replace(/<!--[^>]*-->/g, ''));
 
-const complete = failed.length === 0 && (!failOnMissing || needsLogin.length === 0);
+// Check the pictures the way a reader gets them: read the description back, and
+// open every image it now shows. A picture that GitHub dropped from the text, or
+// whose link doesn't answer with an image, fails the check.
+const expected = [...section.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
+// GitHub's own rendering of the description: an <img> it keeps names the file
+// in its src or in data-canonical-src (when src points at GitHub's image proxy).
+const rendered = (await gh('GET', `/repos/${repo}/pulls/${pr}`, undefined, 'application/vnd.github.html+json')).body_html ?? '';
+const shownTags = [...rendered.matchAll(/<img\b[^>]*>/g)].map((m) => m[0].replace(/&amp;/g, '&'));
+const broken = [];
+for (const src of new Set(expected)) {
+  const file = src.split('?')[0].split('/').pop();
+  if (!shownTags.some((tag) => tag.includes(file))) { broken.push(`${src} (GitHub doesn't show it in the description)`); continue; }
+  let ok = false, why = '';
+  // The screenshots branch was pushed seconds ago; give the raw host a moment.
+  for (let attempt = 1; attempt <= 6 && !ok; attempt++) {
+    try {
+      const res = await fetch(src, { redirect: 'follow' });
+      const type = res.headers.get('content-type') ?? '';
+      const bytes = res.ok ? (await res.arrayBuffer()).byteLength : 0;
+      ok = res.ok && type.startsWith('image/') && bytes > 0;
+      why = `HTTP ${res.status}, ${type || 'no type'}, ${bytes} bytes`;
+      // A private repo's images open only for signed-in readers: there, check the
+      // file through the API with the job's token instead.
+      if (!ok && res.status === 404 && pull.base?.repo?.private) {
+        const raw = await fetch(`${env('GITHUB_API_URL', 'https://api.github.com')}/repos/${repo}/contents/${shotsDir}/${file}?ref=${shotsCommit}`, {
+          headers: { authorization: `Bearer ${env('GH_TOKEN')}`, accept: 'application/vnd.github.raw' },
+        });
+        const n = raw.ok ? (await raw.arrayBuffer()).byteLength : 0;
+        ok = raw.ok && n > 0;
+        why = `private repo, API HTTP ${raw.status}, ${n} bytes`;
+      }
+    } catch (err) { why = String(err.message ?? err); }
+    if (!ok) await new Promise((r) => setTimeout(r, attempt * 5000));
+  }
+  if (!ok) broken.push(`${src} (${why})`);
+}
+if (expected.length === 0 && items.some((i) => i.after)) broken.push('the section shows no pictures at all');
+if (broken.length) {
+  console.log(`::error::${broken.length} picture(s) in the description don't load:\n${broken.join('\n')}`);
+  summary(`**${broken.length} picture(s) don't load:**\n\n${broken.map((b) => `- ${b}`).join('\n')}`);
+  process.exitCode = 1;
+} else {
+  console.log(`All ${new Set(expected).size} pictures in the description load.`);
+}
+
+const complete = broken.length === 0 && failed.length === 0 && (!failOnMissing || needsLogin.length === 0);
 setOutput('complete', complete ? 'true' : 'false');
 setOutput('changed', String(changed.length + fresh.length));
 console.log(`Description updated: ${changed.length} changed, ${fresh.length} new, ${same.length} same, ${needsLogin.length} need sign-in, ${failed.length} failed`);
