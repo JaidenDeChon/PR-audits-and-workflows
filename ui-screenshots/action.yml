@@ -44,9 +44,6 @@ inputs:
   ready_path:
     description: "build mode: path that answers once the server is up."
     default: /
-  max_pairs:
-    description: Most pairs embedded in the description; the rest are linked.
-    default: "30"
   fail_on_missing:
     description: Fail the check when a configured page needs a sign-in that isn't set up.
     default: "true"
@@ -226,7 +223,6 @@ runs:
         OUT_DIR: ${{ runner.temp }}/ui-shots-out
         SHOTS_COMMIT: ${{ steps.push.outputs.commit }}
         SHOTS_DIR: ${{ steps.push.outputs.dir }}
-        MAX_PAIRS: ${{ inputs.max_pairs }}
         FAIL_ON_MISSING: ${{ inputs.fail_on_missing }}
       run: |
         set +e
