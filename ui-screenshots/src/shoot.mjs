@@ -58,7 +58,14 @@ function credentials(name) {
 async function signIn(page, base, { email: authEmail, password: authPassword }) {
   await page.goto(base + auth.login_path, { waitUntil: 'load', timeout: navTimeout });
   await page.waitForLoadState('networkidle', { timeout: idleTimeout }).catch(() => {});
-  if (auth.open_selector) await page.click(auth.open_selector);
+  // open_selector: one selector, or a list clicked in order. In a list, a step
+  // that isn't visible at this width is skipped, so one setting can open a
+  // phone's menu drawer first and still work on desktop.
+  const openSteps = [auth.open_selector ?? []].flat();
+  for (const sel of openSteps) {
+    if (openSteps.length > 1 && !(await page.locator(sel).first().isVisible().catch(() => false))) continue;
+    await page.click(sel);
+  }
   await page.waitForSelector(auth.email_selector ?? 'input[type=email]', { timeout: navTimeout });
   await page.fill(auth.email_selector ?? 'input[type=email]', authEmail);
   if (auth.continue_selector) await page.click(auth.continue_selector);
