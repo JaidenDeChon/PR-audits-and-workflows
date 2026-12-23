@@ -75,6 +75,8 @@ Read the description's screenshots section and hold it against your list from st
 
 A picture that fails any of these is a broken pair, the same as a missing one: fix the route or the settings and push again. Say in your report that you looked at every pair, and how many there were.
 
+**Every screen shows as a picture in the PR, every run.** Pairs that look different show before and after; a screen that looks the same shows one picture, so a PR never carries a list of names in place of images. After writing, the check reads GitHub's own rendering of the description and its screenshot comments back and opens every image; one that's missing from the page or doesn't load fails the check. Check it yourself the way a reader sees it: `gh api repos/<owner>/<repo>/pulls/<n> -H "Accept: application/vnd.github.html+json" --jq .body_html` must show an `<img>` for each picture.
+
 ### 5. Say when it's ready
 
 The PR is ready for the author's last step when:
