@@ -39,7 +39,8 @@ Before pushing, list every change in your diff that alters pixels on some screen
 - a state: `actions` that open the menu, dialog or tab first (`click`, `hover`, `focus`, `fill`, `press`, `wait_for`, `scroll_to`, `wait`);
 - one component: `selector`, to crop to it;
 - only some widths or themes: `viewports` or `themes` on the route;
-- behind a sign-in: `"auth": true`.
+- behind a sign-in: `"auth": true` for the default test login, or `"auth": "<name>"` for another kind of user (an admin, a customer portal), with that name's secrets under `logins`.
+- a sign-in that needs more than one click to reach (a phone menu drawer, then the sign-in button): set `auth.open_selector` to a list. Each step is clicked in order, and a step that isn't visible at that width is skipped.
 
 Add the missing routes to the settings file **in the same PR**, so the check takes them on this run. Keep routes that other screens need; the list only grows.
 

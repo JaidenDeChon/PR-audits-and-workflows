@@ -41,14 +41,31 @@ const hideCss = [...defaultHide, ...(config.hide ?? [])].map((s) => `${s}{visibi
 const blockUrls = ['**/netlify-cdp-loader.netlify.app/**', '**/vercel.live/**', ...(config.block_urls ?? [])];
 
 const auth = config.auth;
-const authEmail = auth ? env(auth.email_env ?? 'UI_SHOTS_EMAIL') : '';
-const authPassword = auth ? env(auth.password_env ?? 'UI_SHOTS_PASSWORD') : '';
-const haveLogin = Boolean(authEmail && authPassword);
+// Test logins by name. "default" comes from auth.email_env / auth.password_env;
+// config.logins adds more, e.g. { "pet_parent": { "email_env": "...", "password_env": "..." } }.
+// A route picks one with "auth": "pet_parent"; "auth": true means "default".
+const logins = {
+  default: { email_env: auth?.email_env ?? 'UI_SHOTS_EMAIL', password_env: auth?.password_env ?? 'UI_SHOTS_PASSWORD' },
+  ...(config.logins ?? {}),
+};
+const loginFor = (route) => (route.auth === true ? 'default' : route.auth || null);
+function credentials(name) {
+  const l = logins[name];
+  if (!l) throw new Error(`No login named "${name}" in the settings' logins`);
+  return { email: env(l.email_env), password: env(l.password_env), names: `${l.email_env} and ${l.password_env}` };
+}
 
-async function signIn(page, base) {
+async function signIn(page, base, { email: authEmail, password: authPassword }) {
   await page.goto(base + auth.login_path, { waitUntil: 'load', timeout: navTimeout });
   await page.waitForLoadState('networkidle', { timeout: idleTimeout }).catch(() => {});
-  if (auth.open_selector) await page.click(auth.open_selector);
+  // open_selector: one selector, or a list clicked in order. In a list, a step
+  // that isn't visible at this width is skipped, so one setting can open a
+  // phone's menu drawer first and still work on desktop.
+  const openSteps = [auth.open_selector ?? []].flat();
+  for (const sel of openSteps) {
+    if (openSteps.length > 1 && !(await page.locator(sel).first().isVisible().catch(() => false))) continue;
+    await page.click(sel);
+  }
   await page.waitForSelector(auth.email_selector ?? 'input[type=email]', { timeout: navTimeout });
   await page.fill(auth.email_selector ?? 'input[type=email]', authEmail);
   if (auth.continue_selector) await page.click(auth.continue_selector);
@@ -102,17 +119,22 @@ async function openContext(side, theme, vp, browser) {
   return { context, page: await context.newPage(), signedIn: false };
 }
 
-async function shootOne(side, tab, route, vp, item) {
-  const { page } = tab;
+async function shootOne(side, tabs, route, vp, item, theme, browser) {
   const out = { ...item };
+  const login = route.auth ? loginFor(route) : 'anon';
   try {
     if (route.auth) {
-      if (!haveLogin) return { ...out, status: 'needs-login' };
-      if (!tab.signedIn) {
-        await signIn(page, sites[side]);
-        tab.signedIn = true;
-      }
+      const creds = credentials(login);
+      if (!creds.email || !creds.password) return { ...out, status: 'needs-login', login_env: creds.names };
     }
+    // One browser context per login, so each screen is taken as the user it names.
+    if (!tabs[login]) tabs[login] = await openContext(side, theme, vp, browser);
+    const tab = tabs[login];
+    if (route.auth && !tab.signedIn) {
+      await signIn(tab.page, sites[side], credentials(login));
+      tab.signedIn = true;
+    }
+    const { page } = tab;
     // Pages with live connections never go network-idle, so cap that wait.
     const res = await page.goto(sites[side] + route.path, { waitUntil: 'load', timeout: navTimeout });
     await page.waitForLoadState('networkidle', { timeout: idleTimeout }).catch(() => {});
@@ -120,6 +142,12 @@ async function shootOne(side, tab, route, vp, item) {
     await page.addStyleTag({ content: freezeCss + hideCss });
     await page.evaluate(() => document.fonts?.ready);
     await runActions(page, route.actions);
+    out.final_path = new URL(page.url()).pathname;
+    // A signed-in screen that ends on the sign-in page means the login didn't take.
+    if (route.auth && auth?.login_path && auth.login_path !== '/' && out.final_path.startsWith(auth.login_path)
+        && !route.path.startsWith(auth.login_path)) {
+      throw new Error(`Ended on the sign-in page (${out.final_path}) instead of ${route.path}: check the "${loginFor(route)}" login`);
+    }
     await page.waitForTimeout(route.wait_ms ?? waitMs);
     const mask = [...(config.mask ?? []), ...(route.mask ?? [])].map((s) => page.locator(s));
     const file = path.join(outDir, `${item.key}__${side}.png`);
@@ -150,21 +178,17 @@ async function shootAll(browser) {
   const results = { before: {}, after: {} };
   for (const theme of themes) {
     for (const vp of viewports) {
-      const tabs = {
-        before: await openContext('before', theme, vp, browser),
-        after: await openContext('after', theme, vp, browser),
-      };
+      const tabs = { before: {}, after: {} };
       for (const route of routes) {
         if (!pick(themes, route.themes).includes(theme)) continue;
         if (!pick(viewports, route.viewports).includes(vp)) continue;
         const key = `${slug(route.name ?? route.path)}__${vp.name}__${theme.name}`;
         const item = { key, route: route.name ?? route.path, path: route.path, viewport: vp.name, theme: theme.name };
         for (const side of ['before', 'after']) {
-          results[side][key] = await shootOne(side, tabs[side], route, vp, item);
+          results[side][key] = await shootOne(side, tabs[side], route, vp, item, theme, browser);
         }
       }
-      await tabs.before.context.close();
-      await tabs.after.context.close();
+      for (const t of [...Object.values(tabs.before), ...Object.values(tabs.after)]) await t.context.close();
     }
   }
   return results;
