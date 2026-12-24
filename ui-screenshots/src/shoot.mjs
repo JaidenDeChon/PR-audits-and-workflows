@@ -341,6 +341,34 @@ async function shootAll(browser) {
   return results;
 }
 
+// Before and after go side by side in one picture, so a PR page asks for one
+// picture per pair instead of two. A grey bar marks where one ends.
+const PAIR_GAP_PX = 16;
+const PAIR_GAP_GREY = 160;
+function joinPair(beforeFile, afterFile, pairFile) {
+  const a = PNG.sync.read(fs.readFileSync(beforeFile));
+  const b = PNG.sync.read(fs.readFileSync(afterFile));
+  const out = new PNG({ width: a.width + PAIR_GAP_PX + b.width, height: Math.max(a.height, b.height) });
+  out.data.fill(255);
+  for (let y = 0; y < out.height; y += 1) {
+    for (let x = a.width; x < a.width + PAIR_GAP_PX; x += 1) {
+      const at = (y * out.width + x) * 4;
+      out.data[at] = PAIR_GAP_GREY;
+      out.data[at + 1] = PAIR_GAP_GREY;
+      out.data[at + 2] = PAIR_GAP_GREY;
+    }
+  }
+  PNG.bitblt(a, out, 0, 0, a.width, a.height, 0, 0);
+  PNG.bitblt(b, out, 0, 0, b.width, b.height, a.width + PAIR_GAP_PX, 0);
+  fs.writeFileSync(pairFile, PNG.sync.write(out));
+}
+
+// picture: optional list of screens to show as pictures, each a route name or
+// "route · viewport · theme". Every screen is still taken and compared; the
+// others that changed are named in the PR without pictures.
+const picture = config.picture ?? null;
+const pictured = (item) => !picture || picture.some((p) => p === item.route || p === `${item.route} · ${item.viewport} · ${item.theme}`);
+
 function compare(beforeFile, afterFile, diffFile) {
   const a = PNG.sync.read(fs.readFileSync(beforeFile));
   const b = PNG.sync.read(fs.readFileSync(afterFile));
@@ -381,7 +409,12 @@ for (const key of Object.keys(after)) {
     item.changed_pixels = changed;
     item.diff = diffFile;
     item.result = changed >= minChanged || sizeChanged ? 'changed' : 'same';
+    if (item.result === 'changed') {
+      item.pair = `${key}__pair.png`;
+      joinPair(path.join(outDir, b.file), path.join(outDir, a.file), path.join(outDir, item.pair));
+    }
   }
+  if (item.result === 'changed' || item.result === 'new') item.pictured = pictured(item);
   items.push(item);
 }
 

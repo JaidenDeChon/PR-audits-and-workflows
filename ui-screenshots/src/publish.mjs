@@ -40,7 +40,7 @@ const url = repoInfo?.private
 // doesn't cut how many pictures it asks for.
 const MAX_IMAGES_OPEN = 20;
 const MAX_IMAGES_PER_ACCORDION = 20;
-const img = (file, alt) => `<img src="${url(file)}" width="${width}" alt="${alt}">`;
+const img = (file, alt, shownWidth = width) => `<img src="${url(file)}" width="${shownWidth}" alt="${alt}">`;
 const label = (i) => `${i.route} · ${i.viewport} · ${i.theme}`;
 const by = (r) => items.filter((i) => i.result === r);
 
@@ -63,6 +63,8 @@ lines.push(
 lines.push('');
 const tally = [
   `${changed.length} look different`,
+  [...changed, ...fresh].some((i) => i.pictured === false) &&
+    `${[...changed, ...fresh].filter((i) => i.pictured !== false).length} of the changes pictured`,
   fresh.length && `${fresh.length} new`,
   `${same.length} look the same`,
   needsLogin.length && `${needsLogin.length} need a test sign-in`,
@@ -71,20 +73,28 @@ const tally = [
 lines.push(`**${items.length} screens checked:** ${tally.join(', ')}.`);
 lines.push('');
 
-// One block per pair, both images side by side.
+// One block per pair: one joined picture, before on the left and after on the
+// right, or two pictures side by side from a run that didn't join them.
+const pairWidth = String(Number(width) * 2);
 const pairBlock = (i) => {
   const out = [`### ${label(i)}${i.result === 'new' ? ' (new page)' : ''}`, ''];
   if (i.result === 'new') out.push('| After |', '|---|', `| ${img(i.after, `${label(i)} after`)} |`);
-  else {
+  else if (i.pair) {
+    out.push('| Before (left) and after (right) |', '|---|', `| ${img(i.pair, `${label(i)} before and after`, pairWidth)} |`);
+    out.push('', `<sub>${i.changed_pixels.toLocaleString('en-US')} pixels differ</sub>`);
+  } else {
     out.push('| Before | After |', '|---|---|', `| ${img(i.before, `${label(i)} before`)} | ${img(i.after, `${label(i)} after`)} |`);
     out.push('', `<sub>${i.changed_pixels.toLocaleString('en-US')} pixels differ</sub>`);
   }
   out.push('');
   return out.join('\n');
 };
-// Group the pairs into accordions. A new page is one picture, a changed one two.
-const imageCount = (i) => (i.result === 'new' ? 1 : 2);
-const shown = [...changed, ...fresh];
+// Group the pairs into accordions. A new page or a joined pair is one picture,
+// an unjoined pair two.
+const imageCount = (i) => (i.result === 'new' || i.pair ? 1 : 2);
+// The repo's picture setting can narrow which changed screens get pictures.
+const shown = [...changed, ...fresh].filter((i) => i.pictured !== false);
+const unpictured = [...changed, ...fresh].filter((i) => i.pictured === false);
 const groups = [];
 for (const i of shown) {
   const last = groups[groups.length - 1];
@@ -110,6 +120,16 @@ const pairs = groups.map((g) => {
   ].join('\n');
 });
 lines.push('__PAIRS__');
+if (unpictured.length) {
+  lines.push(
+    `<details><summary>${unpictured.length} other ${unpictured.length === 1 ? 'screen looks' : 'screens look'} different, not pictured this time</summary>`,
+    '',
+    unpictured.map(label).join('; '),
+    '',
+    '</details>',
+    '',
+  );
+}
 if (needsLogin.length) {
   lines.push(
     `**Not taken, needs a test sign-in:** ${needsLogin.map(label).join('; ')}. ` +
