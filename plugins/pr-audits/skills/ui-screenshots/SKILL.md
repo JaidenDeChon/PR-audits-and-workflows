@@ -67,6 +67,8 @@ Read the description's screenshots section and hold it against your list from st
 - **"Needs a test sign-in":** only the author can fix it. See step 6.
 - **Nothing to see in a still image** (motion, timing, a token no screen uses yet): say so in one line in the description's own text, outside the markers. That text is yours; the section between the markers belongs to the check and is replaced on every run.
 
+**Never write the section between the markers.** When you edit a PR description, read it, change only the text outside `<!-- ui-screenshots:start -->` and `<!-- ui-screenshots:end -->`, and write it back. An edit from a Claude session can turn the check's images into plain text, or leave the section empty. So after any edit to the description, add the `needs-screenshots` label so the check writes the section again, wait for it, and run the inspect script, which also checks that the PR page shows every picture as an image (NOT RENDERED otherwise).
+
 **Look at every picture before you call anything ready.** The pixel counts say only that two pictures differ, not that either one shows the page: a mask that covered the whole hero passed every check and posted solid pink pairs. Download them with `python3 scripts/inspect-ui-shots.py <owner/repo> <pr>` from this repo (it needs the `gh` CLI and Pillow) and open each file it lists with your file-reading tool. The script flags pictures that are mostly mask colour (MASK), one flat colour (FLAT) or collapsed (TINY), but a clean run is not a reason to skip looking. For each pair, check that:
 
 - both sides show the screen the route names, loaded, in the right theme and width;
@@ -91,6 +93,8 @@ Then report it to the author with its link: "PR N is ready for your merge: befor
 If the label is there but the description still asks them for something (a migration, a secret, a decision), it is not ready for merge. Mark the task as needing their input and name each thing.
 
 A new push takes the label off until the check passes again.
+
+**Stacked PRs.** When a PR targets another PR's branch (say B is built on A), GitHub only moves B to `main` when A's branch is deleted on merge. If A's branch stays, merging B lands it on A's branch and not on `main`. So as soon as A merges, retarget B to the default branch yourself (`gh api -X PATCH repos/<owner>/<repo>/pulls/<B> -f base=main`), let the checks run again, and only then call B ready. Say in B's description that it has to wait for A, and check B's base before you report it ready.
 
 ### 6. When only the author can unblock it
 

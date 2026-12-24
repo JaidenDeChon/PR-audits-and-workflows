@@ -80,5 +80,21 @@ for commit, path in refs:
     flagged += bool(flags)
     print(f'{" ".join(flags) or "ok":<16} {w}x{h:<6} {local}')
 
+# The pictures must render on the PR page, not just sit in the markdown: a description
+# edited from a Claude session can turn the check's <img> tags into plain text.
+html = subprocess.run(['gh', 'api', '-H', 'Accept: application/vnd.github.html+json', f'repos/{repo}/pulls/{pr}',
+                       '--jq', '.body_html'], capture_output=True, text=True)
+if html.returncode == 0:
+    shown = html.stdout.count('<img')
+    in_section = len(re.findall(r'<img\b', section.group(1)))
+    if '&lt;img' in html.stdout or shown < in_section:
+        flagged += 1
+        print(f'NOT RENDERED     the PR page shows {shown} images for {in_section} in the screenshots section: '
+              'the section was edited by hand. Add the needs-screenshots label so the check writes it again.')
+    else:
+        print(f'rendered         the PR page shows all {in_section} images in the screenshots section as pictures')
+else:
+    print('(Could not read the rendered PR page; open it and check the pictures show as images.)')
+
 print(f'\n{len(refs)} pictures, {flagged} flagged. Now open and look at every one of them.')
 sys.exit(1 if flagged else 0)
