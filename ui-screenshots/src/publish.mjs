@@ -1,9 +1,8 @@
 // Writes the before and after screenshots into the PR description, between
 // <!-- ui-screenshots:start --> and <!-- ui-screenshots:end -->, replacing the
 // section from earlier runs. Every pair that looks different shows as two
-// images, never as a link. The pairs come in accordions so a PR with many of
-// them doesn't load every picture at once: the first accordion is open and the
-// rest are closed. Accordions that don't fit in the description go into one or
+// images, never as a link. The pairs come in accordions: the first one is open
+// and the rest are closed. Accordions that don't fit in the description go into one or
 // more PR comments, also as images. Images are served from the screenshots
 // branch.
 //
@@ -33,16 +32,15 @@ const repoInfo = await gh('GET', `/repos/${repo}`);
 const url = repoInfo?.private
   ? (file) => `https://github.com/${repo}/blob/${shotsCommit}/${shotsDir}/${file}?raw=true`
   : (file) => `https://raw.githubusercontent.com/${repo}/${shotsCommit}/${shotsDir}/${file}`;
-// GitHub slows a reader's image requests down when one PR page asks for a
-// hundred or more pictures at once. The pairs come in accordions so they load
-// in chunks: the accordion that's open when the page loads holds at most
+// The pairs come in accordions: the accordion that's open when the page loads holds at most
 // MAX_IMAGES_OPEN pictures, every accordion holds at most
 // MAX_IMAGES_PER_ACCORDION, and the rest stay closed until the reader opens
-// them. loading="lazy" is what keeps a closed accordion's pictures from
-// loading, since a browser fetches an ordinary image even when it's hidden.
+// them. GitHub strips loading="lazy" from PR text, and a browser fetches an
+// ordinary image even inside a closed accordion, so this sorts the page but
+// doesn't cut how many pictures it asks for.
 const MAX_IMAGES_OPEN = 20;
 const MAX_IMAGES_PER_ACCORDION = 20;
-const img = (file, alt) => `<img src="${url(file)}" width="${width}" alt="${alt}" loading="lazy">`;
+const img = (file, alt) => `<img src="${url(file)}" width="${width}" alt="${alt}">`;
 const label = (i) => `${i.route} · ${i.viewport} · ${i.theme}`;
 const by = (r) => items.filter((i) => i.result === r);
 
@@ -153,7 +151,7 @@ for (const block of rest) {
 const tailLines = [];
 if (commentChunks.length) {
   const later = rest.reduce((n, block) => n + (block.match(/^### /gm)?.length ?? 0), 0);
-  tailLines.push(`The other ${later} pairs are in the ${commentChunks.length === 1 ? 'comment' : `${commentChunks.length} comments`} below, as images, in closed sections that load when opened.`, '');
+  tailLines.push(`The other ${later} pairs are in the ${commentChunks.length === 1 ? 'comment' : `${commentChunks.length} comments`} below, as images, in closed sections.`, '');
 }
 const sectionLines = [lines[0], ...lines.slice(1, lines.indexOf('__PAIRS__')), ...inBody, ...tailLines, ...lines.slice(lines.indexOf('__PAIRS__') + 1), '<!-- ui-screenshots:end -->'];
 const section = sectionLines.join('\n');
@@ -191,14 +189,6 @@ for (const c of await ghAll(`/repos/${repo}/issues/${pr}/comments`)) {
   if (c.body?.startsWith(MORE)) renderedParts.push((await gh('GET', `/repos/${repo}/issues/comments/${c.id}`, undefined, html)).body_html ?? '');
 }
 const shownTags = renderedParts.join('\n').match(/<img\b[^>]*>/g) ?? [];
-// A closed accordion only holds its pictures back while GitHub keeps
-// loading="lazy" on them, so say so if it's dropped.
-const ours = shownTags.filter((tag) => expected.some((src) => tag.includes(src.split('?')[0].split('/').pop())));
-const eager = ours.filter((tag) => !/\bloading="lazy"/.test(tag));
-if (eager.length) {
-  console.log(`::warning::GitHub shows ${eager.length} of ${ours.length} pictures without loading="lazy", so closed sections may still load them.`);
-  summary(`**Note:** GitHub shows ${eager.length} of ${ours.length} pictures without \`loading="lazy"\`, so closed sections may still load them.`);
-}
 const broken = [];
 for (const src of expected) {
   const file = src.split('?')[0].split('/').pop();

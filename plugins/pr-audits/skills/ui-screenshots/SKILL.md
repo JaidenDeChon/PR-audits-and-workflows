@@ -20,7 +20,7 @@ The **UI screenshots** check (`ui-screenshots/` in this repo) runs on GitHub's o
 
 The pictures always show as images, never as links to them or to a folder: every pair that looks different goes into the description, and when the description runs out of room the rest go into PR comments from the check, also as images. Never hand the author a link to screenshots in place of the pictures.
 
-**They load in chunks.** GitHub slows a reader's image requests down when one PR page asks for a hundred or more pictures at once, so the check puts the pairs in accordions. The accordion that's open when the page loads holds at most 20 pictures (10 pairs), every accordion holds at most 20, and the rest stay closed until the reader opens them. Each picture has `loading="lazy"`, which is what keeps a closed accordion's pictures from loading. The limits are `MAX_IMAGES_OPEN` and `MAX_IMAGES_PER_ACCORDION` in `ui-screenshots/src/publish.mjs`.
+**They come in accordions.** The check puts the pairs in accordions so a long set is readable in chunks. The accordion that's open when the page loads holds at most 20 pictures (10 pairs), every accordion holds at most 20, and the rest stay closed until the reader opens them. GitHub strips `loading="lazy"` from PR text and browsers fetch hidden pictures anyway, so a closed accordion keeps the page short but doesn't stop its pictures loading. The limits are `MAX_IMAGES_OPEN` and `MAX_IMAGES_PER_ACCORDION` in `ui-screenshots/src/publish.mjs`.
 
 ## Steps
 
