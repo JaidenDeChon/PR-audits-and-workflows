@@ -252,7 +252,12 @@ jobs:
           footer="<sub>Commit ${HEAD_SHA:0:7} · [run log]($RUN_URL) · claude-audits</sub>"
 
           blockers=0
-          if [[ -z "$OUTPUT" || "$OUTPUT" == "{}" ]]; then
+          if [[ ( -z "$OUTPUT" || "$OUTPUT" == "{}" ) && "$OUTCOME" == "success" ]]; then
+            # Claude Code's action skips without error when this PR changes the workflow
+            # that calls it: it only runs once that file matches the default branch.
+            echo "::notice::The $AUDIT audit was skipped on this push. See the run log."
+            summary="Skipped on this push. Claude Code's action doesn't run on a PR that adds or changes the audits workflow file; the audits run on the next PR once this one is merged."
+          elif [[ -z "$OUTPUT" || "$OUTPUT" == "{}" ]]; then
             echo "::warning::The $AUDIT audit didn't finish ($OUTCOME). See the run log."
             summary="The audit didn't finish on this push ($OUTCOME), so there's no result. The run log says why; a usage limit on the Claude plan is the usual cause."
           else
@@ -442,6 +447,8 @@ jobs:
           if [[ "$RAN" == "true" && -n "$OUTPUT" && "$OUTPUT" != "{}" ]]; then
             summary=$(jq -r '.summary_markdown // ""' <<<"$OUTPUT")
             blockers=$(jq -r '.blocker_count // 0' <<<"$OUTPUT")
+          elif [[ "$RAN" == "true" && "$OUTCOME" == "success" ]]; then
+            summary="Skipped on this push. Claude Code's action doesn't run on a PR that adds or changes the audits workflow file; the audits run on the next PR once this one is merged."
           elif [[ "$RAN" == "true" ]]; then
             echo "::warning::The reconcile step didn't finish ($OUTCOME). Using the audits' own counts."
             summary="The reconcile step didn't finish on this push ($OUTCOME), so this uses the audits' own results: $RAW_BLOCKERS blocker(s) across their summaries above. A usage limit on the Claude plan is the usual cause."
