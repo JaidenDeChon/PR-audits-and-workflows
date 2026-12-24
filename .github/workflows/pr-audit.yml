@@ -1,4 +1,4 @@
-# Reusable workflow: security, design-system and accessibility audits on a pull request,
+# Reusable workflow: security, design-system, accessibility and code-quality audits on a pull request,
 # run with Claude Code on a Claude subscription (CLAUDE_CODE_OAUTH_TOKEN).
 #
 # Call it from a repo with templates/claude-audits.yml. Each audit runs as its own job,
@@ -13,9 +13,9 @@ on:
   workflow_call:
     inputs:
       audits:
-        description: Comma-separated audits to run. Any of security, design-system, accessibility.
+        description: Comma-separated audits to run. Any of security, design-system, accessibility, code-quality.
         type: string
-        default: security,design-system,accessibility
+        default: security,design-system,accessibility,code-quality
       model:
         description: Claude model for the audits. Empty uses Claude Code's default.
         type: string
@@ -48,12 +48,16 @@ on:
         description: Comma-separated paths to this repo's accessibility standard. Empty auto-discovers.
         type: string
         default: ""
+      code_quality_standard:
+        description: Comma-separated paths to this repo's code standard. Empty auto-discovers.
+        type: string
+        default: ""
       ui_paths:
         description: Regex (grep -E) of changed paths that count as UI changes. Design and accessibility audits run only when one matches.
         type: string
         default: '\.(vue|svelte|tsx|jsx|astro|html|css|scss|sass|less)$|(^|/)(app\.config|tailwind\.config)\.[cm]?[jt]s$|(^|/)components\.json$'
       non_code_paths:
-        description: Regex (grep -E) of changed paths that never need a security audit. It runs when any other path changed.
+        description: Regex (grep -E) of changed paths that never need a security or code-quality audit. They run when any other path changed.
         type: string
         default: '\.(md|mdx|txt|png|jpe?g|gif|webp|avif|ico|svg|woff2?|ttf)$|(^|/)(LICENSE|CHANGELOG)[^/]*$'
       reconcile:
@@ -115,7 +119,7 @@ jobs:
           for audit in "${wanted[@]}"; do
             audit=$(xargs <<<"$audit")
             case "$audit" in
-              security) [[ $code == true ]] && picked+=("$audit") ;;
+              security|code-quality) [[ $code == true ]] && picked+=("$audit") ;;
               design-system|accessibility) [[ $ui == true ]] && picked+=("$audit") ;;
               "") ;;
               *) echo "::warning::Unknown audit '$audit', skipped" ;;
@@ -165,6 +169,7 @@ jobs:
             ${{ matrix.audit == 'security' && inputs.security_standard
               || matrix.audit == 'design-system' && inputs.design_standard
               || matrix.audit == 'accessibility' && inputs.accessibility_standard
+              || matrix.audit == 'code-quality' && inputs.code_quality_standard
               || '' }}
         run: |
           set -euo pipefail
@@ -240,6 +245,7 @@ jobs:
             security) title="Security" ;;
             design-system) title="Design system" ;;
             accessibility) title="Accessibility" ;;
+            code-quality) title="Code quality" ;;
             *) title="$AUDIT" ;;
           esac
           marker="<!-- claude-audits:$AUDIT:summary -->"

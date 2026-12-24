@@ -1,6 +1,6 @@
 # PR-audits-and-workflows
 
-Security, design-system and accessibility audits on every pull request, run by Claude Code on a Claude subscription (not separately billed API usage).
+Security, design-system, accessibility and code-quality audits on every pull request, run by Claude Code on a Claude subscription (not separately billed API usage).
 
 Each audit:
 
@@ -8,16 +8,16 @@ Each audit:
 - reads the repo's own standard for that area when it has one (see [Standards](#standards));
 - posts inline review comments on the lines the PR changed, without repeating earlier ones;
 - keeps one summary comment per audit up to date on the PR, and writes it to the run's summary page;
-- fails its check when it finds a Blocker (turn this off with `fail_on_blockers: false`).
+- hands its findings to the reconcile step, whose check fails when a Blocker is left (turn this off with `fail_on_blockers: false`).
 
 ## What's in here
 
 | Path | What it is |
 |---|---|
 | `.claude-plugin/marketplace.json` | Makes this repo a Claude Code plugin marketplace named `claude-audits` |
-| `plugins/pr-audits/` | The plugin: three audit skills, the reconcile skill, and the protocol they share |
+| `plugins/pr-audits/` | The plugin: four audit skills, the reconcile skill, and the protocol they share |
 | `plugins/pr-audits/protocol/pr-audit-protocol.md` | Input, trust, scope, severity, comment format and output, shared by every audit and the reconcile step |
-| `plugins/pr-audits/skills/*/SKILL.md` | `security-audit`, `design-system-audit`, `accessibility-audit`, and `audit-reconcile`, which settles clashes between them |
+| `plugins/pr-audits/skills/*/SKILL.md` | `security-audit`, `design-system-audit`, `accessibility-audit`, `code-quality-audit`, and `audit-reconcile`, which settles clashes between them |
 | `.github/workflows/pr-audit.yml` | The reusable workflow every repo calls |
 | `templates/claude-audits.yml` | The small workflow each repo adds |
 | `ui-screenshots/` | A GitHub Action that takes before and after screenshots of a PR's pages, writes the pairs into the description, and labels the PR `ready-for-merge` once every check passes |
@@ -30,9 +30,9 @@ Change the rules here once and every repo picks them up on its next PR, because 
 ## How a PR gets audited
 
 1. **Plan** picks the audits the PR needs from its changed files.
-2. **Security**, **Design system** and **Accessibility** run side by side. Each posts inline comments on the changed lines and keeps its own summary comment.
+2. **Security**, **Design system**, **Accessibility** and **Code quality** run side by side. Each posts inline comments on the changed lines and keeps its own summary comment.
 3. **Reconcile audits** runs after them. It reads every audit's findings and:
-   - settles clashes between them by a fixed order: security, then accessibility (WCAG 2.2 AA), then the repo's design standard, unless the repo's standards say otherwise. For example, when accessibility darkens the primary colour for contrast, the reconciled fix changes the colour token at its source and the design side keeps using the token;
+   - settles clashes between them by a fixed order: security, then accessibility (WCAG 2.2 AA), then the repo's design standard, then the repo's code standard, unless the repo's standards say otherwise. For example, when accessibility darkens the primary colour for contrast, the reconciled fix changes the colour token at its source and the design side keeps using the token;
    - merges findings two audits both made, and puts fixes that depend on each other in order;
    - checks the repo's open GitHub issues and links findings that an issue already tracks, notes issues the PR fixes, and flags an issue that a settled fix goes against. The audits don't file issues themselves; they comment on the PR;
    - keeps one **Reconciled audit result** comment, which is the one to read first, and posts an inline comment only where the settled fix differs from an audit's own comment.
@@ -71,7 +71,7 @@ The check fails when a listed page couldn't be captured, including pages that ne
    scripts/rollout.sh JaidenDeChon/some-repo JaidenDeChon/other-repo
    ```
    For each repo it saves `CLAUDE_CODE_OAUTH_TOKEN` as an Actions secret and opens a PR adding `.github/workflows/claude-audits.yml`. For a repo that already has the workflow PR, add `--secret-only`.
-5. **Merge each PR.** The audits run on that PR itself first, so you'll see them work before merging.
+5. **Merge each PR.** The audits don't run on that PR itself: Claude Code's action skips a PR that adds or changes the workflow file calling it, because the file has to match the default branch. Its checks pass without a result. The audits start on the next PR opened or pushed after the merge.
 
 To renew the token later, run `claude setup-token` again and `scripts/rollout.sh --secret-only` over the same repos.
 
@@ -80,7 +80,7 @@ To renew the token later, run `claude setup-token` again and `scripts/rollout.sh
 Runs count against your Claude plan's usage limits, the same pool as your other Claude use. The defaults are set to keep that low:
 
 - Drafts, bot PRs, PRs from forks and PRs labelled `skip-claude-audits` are skipped.
-- Design-system and accessibility audits run only when UI files change (`.vue`, `.svelte`, `.tsx`, CSS, theme config). Security skips PRs that only touch docs and images.
+- Design-system and accessibility audits run only when UI files change (`.vue`, `.svelte`, `.tsx`, CSS, theme config). Security and code quality skip PRs that only touch docs and images.
 - A new push cancels the same audit still running on the previous push.
 - Each audit stops after 30 turns or 20 minutes, and posts at most 10 inline comments.
 - The reconcile step only uses your plan when there's something to reconcile: findings from two or more audits, or findings plus open issues to link. It stops after 20 turns and posts at most 5 inline comments.
@@ -94,7 +94,7 @@ Pass any of these under `with:` in a repo's `claude-audits.yml`:
 
 | Input | Default | What it does |
 |---|---|---|
-| `audits` | `security,design-system,accessibility` | Which audits run |
+| `audits` | `security,design-system,accessibility,code-quality` | Which audits run |
 | `model` | Claude Code's default | Model for the audits, e.g. `claude-sonnet-5` to use less of your plan |
 | `max_turns` | `30` | Most turns per audit |
 | `timeout_minutes` | `20` | Most minutes per audit job |
@@ -102,7 +102,7 @@ Pass any of these under `with:` in a repo's `claude-audits.yml`:
 | `fail_on_blockers` | `true` | Fail the Reconcile audits check when a Blocker is left after reconciling |
 | `reconcile` | `true` | Run the reconcile step |
 | `max_reconcile_turns` | `20` | Most turns for the reconcile step |
-| `security_standard`, `design_standard`, `accessibility_standard` | auto | Comma-separated paths to the repo's standard docs |
+| `security_standard`, `design_standard`, `accessibility_standard`, `code_quality_standard` | auto | Comma-separated paths to the repo's standard docs |
 | `ui_paths`, `non_code_paths` | see the workflow | Regexes that decide which audits a PR needs |
 
 ## Standards
@@ -112,6 +112,7 @@ Each audit judges a PR against the repo's own standard first, then its built-in 
 - **Security:** `docs/security/security-standard.md`, other `docs/security/*.md`, `SECURITY.md`, then `CLAUDE.md`/`AGENTS.md`.
 - **Design system:** `docs/design/*.md`, `docs/design-system*.md`, `DESIGN.md`, `docs/development/ui-conventions.md`, then `CLAUDE.md`/`AGENTS.md`. With none, it reads the system from the theme config (`app.config.ts`, main CSS, `components.json`).
 - **Accessibility:** `docs/development/accessibility.md`, `docs/accessibility*.md`, `ACCESSIBILITY.md`, then `CLAUDE.md`/`AGENTS.md`. Target is WCAG 2.2 AA.
+- **Code quality:** `docs/code-standards*.md`, `docs/development/code-standards*.md` or `conventions*.md`, `CODE_STANDARDS.md`, `CONVENTIONS.md`, then `CONTRIBUTING.md`/`CLAUDE.md`/`AGENTS.md`, plus the repo's lint and TypeScript config. With none, it checks for magic numbers, duplicated logic, silenced warnings, loose types, unused code, readability, correctness slips and missing tests, with Vue and TypeScript as the default stack.
 
 Committing a repo's design standard as `docs/design/design-system.md` gives the design audit much more to go on than the theme config alone.
 
@@ -122,7 +123,7 @@ claude plugin marketplace add JaidenDeChon/PR-audits-and-workflows
 claude plugin install pr-audits@claude-audits
 ```
 
-Then, on a branch, run `/pr-audits:security-audit` (or `design-system-audit`, `accessibility-audit`) in Claude Code. Locally it prints findings instead of posting comments.
+Then, on a branch, run `/pr-audits:security-audit` (or `design-system-audit`, `accessibility-audit`, `code-quality-audit`) in Claude Code. Locally it prints findings instead of posting comments.
 
 ## Keeping this repo private
 
