@@ -1,6 +1,6 @@
 ---
 name: audit-reconcile
-description: Reconciles the security, accessibility and design-system audits of one pull request. Reads every audit's findings, finds where they clash or repeat each other (for example an accessibility contrast fix the design audit doesn't know about), settles each clash by a fixed precedence, links findings to open GitHub issues that already track them, and returns one reconciled result. Use when a workflow runs /pr-audits:audit-reconcile after the audits, or when asked to reconcile audit results.
+description: Reconciles the security, accessibility, design-system and code-quality audits of one pull request. Reads every audit's findings, finds where they clash or repeat each other (for example an accessibility contrast fix the design audit doesn't know about), settles each clash by a fixed precedence, links findings to open GitHub issues that already track them, and returns one reconciled result. Use when a workflow runs /pr-audits:audit-reconcile after the audits, or when asked to reconcile audit results.
 allowed-tools: Read, Grep, Glob, mcp__github_inline_comment__create_inline_comment
 ---
 
@@ -34,6 +34,8 @@ Compare findings across audits. Two findings overlap when they're on the same fi
   - Accessibility enlarges a target or adds a visible focus ring; design flags the size, spacing or outline as off-scale.
   - Security wants an error message vaguer; accessibility wants it more specific for the user.
   - Design swaps a native element for a custom component that loses semantics or keyboard support.
+  - Code quality asks to extract a shared helper or constant; another audit's fix adds a new one-off value or copy of the logic.
+  - Code quality asks to remove code another audit's fix depends on.
 - **Duplicate:** two audits found the same problem. Keep one finding, under the audit it belongs to most.
 - **Chain:** one fix depends on another, e.g. the design fix uses a token that accessibility says must change first. State the order.
 
@@ -41,7 +43,7 @@ Also check single findings against the others' ground: a design fix that would b
 
 ## 3. Settle each clash
 
-Use the precedence in protocol section 7: security, then accessibility (WCAG 2.2 AA), then the repo's design standard, then convention, unless a repo standard says otherwise.
+Use the precedence in protocol section 7: security, then accessibility (WCAG 2.2 AA), then the repo's design standard, then the repo's code standard (code quality), then convention, unless a repo standard says otherwise.
 
 The settled fix must satisfy every audit at once where it can. Prefer changing the value at its source: when accessibility needs a different colour, the settled fix updates the design token or theme value (naming the file and the token) and tells the design side to keep using the token, not a one-off value. Give the exact value when you can work it out (for a colour, one that meets the ratio on the backgrounds it's used on), and say which ratio it reaches.
 

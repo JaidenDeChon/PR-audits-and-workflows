@@ -1,9 +1,16 @@
 {
   "name": "pr-audits",
-  "version": "1.2.0",
-  "description": "PR-scoped security, design-system and accessibility audits. Inline comments on the changed lines, one summary per audit. Plus a skill that gets every UI PR its before and after screenshots.",
+  "version": "1.3.0",
+  "description": "PR-scoped security, design-system, accessibility and code-quality audits. Inline comments on the changed lines, one summary per audit, reconciled into one result. Plus a skill that gets every UI PR its before and after screenshots.",
   "author": {
     "name": "Jaiden"
   },
-  "keywords": ["security", "design-system", "accessibility", "code-review", "wcag"]
+  "keywords": [
+    "security",
+    "design-system",
+    "accessibility",
+    "code-quality",
+    "code-review",
+    "wcag"
+  ]
 }

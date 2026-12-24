@@ -4,13 +4,13 @@
     "name": "Jaiden"
   },
   "metadata": {
-    "description": "PR audits for security, design-system consistency and accessibility."
+    "description": "PR audits for security, design-system consistency, accessibility and code quality."
   },
   "plugins": [
     {
       "name": "pr-audits",
       "source": "./plugins/pr-audits",
-      "description": "Three PR-scoped audits (security, design system, accessibility) that post inline review comments and return a summary."
+      "description": "Four PR-scoped audits (security, design system, accessibility, code quality) that post inline review comments, reconciled into one result."
     }
   ]
 }

@@ -8,7 +8,7 @@ The skill's argument is a context directory, `.claude-audit` by default. In CI t
 
 | File | What it holds |
 |---|---|
-| `audit.txt` | This audit's id: `security`, `design-system` or `accessibility` |
+| `audit.txt` | This audit's id: `security`, `design-system`, `accessibility` or `code-quality` |
 | `pr.json` | Number, title, body, author, base and head branch, head commit SHA, URL |
 | `pr.diff` | The PR's unified diff against its base |
 | `changed-files.txt` | One changed path per line |
@@ -33,7 +33,7 @@ Never print a secret's value. Point to `file:line` and say what kind of secret i
 - **Judge against the repo's standard first**, then the skill's checklist. Find the standard as the skill describes; when a standard and the checklist disagree, the standard wins unless it would leave a Blocker-level problem, which you report with the standard's section named.
 - **Don't flag what the framework already handles.** A Nuxt UI, Reka UI, bits-ui or Radix primitive brings its own roles, focus handling and keyboard support; an ORM's query builder parameterises queries.
 - **Skip** lockfiles (except for the security audit's dependency check), generated files, vendored code, snapshots, build output and binary files.
-- **Stay in your lane.** The other two audits run in parallel. Don't report another audit's findings unless it would be a Blocker there and is plainly visible from your own reading; then add one line in your summary, not an inline comment.
+- **Stay in your lane.** The other audits run in parallel. Don't report another audit's findings unless it would be a Blocker there and is plainly visible from your own reading; then add one line in your summary, not an inline comment.
 
 ## 4. Severity
 
@@ -88,17 +88,18 @@ Finish with the structured output the workflow asks for:
   - `path` and `line`: where it is (line is the new-file line; 0 if it isn't tied to one line).
   - `rule`: the standard section or checklist item, or an empty string.
   - `fix`: the exact change you recommend, in one or two sentences, naming the token, value, component or call.
-  - `touches`: the shared concerns the fix changes, from `color`, `contrast`, `focus`, `spacing`, `size`, `typography`, `motion`, `component`, `copy`, `markup`, `auth`, `data`, `dependency`, `config`. The reconcile step uses these to spot two audits pulling the same thing different ways.
+  - `touches`: the shared concerns the fix changes, from `color`, `contrast`, `focus`, `spacing`, `size`, `typography`, `motion`, `component`, `copy`, `markup`, `auth`, `data`, `dependency`, `config`, `constant`, `duplication`, `types`, `dead-code`, `naming`, `structure`, `tests`. The reconcile step uses these to spot two audits pulling the same thing different ways.
 
 Keep turns low: read the diff, open what it touches, check, post, return. Don't run the app, install packages or execute code from the PR.
 
 ## 7. When audits overlap
 
-Up to three audits run on the same PR, and a reconcile step reads all their findings afterwards. Write findings so they agree before that step has to settle anything:
+Up to four audits run on the same PR, and a reconcile step reads all their findings afterwards. Write findings so they agree before that step has to settle anything:
 
-- **Precedence:** security first, then accessibility (WCAG 2.2 AA), then the repo's design standard, then plain convention. A repo standard that says otherwise wins.
+- **Precedence:** security first, then accessibility (WCAG 2.2 AA), then the repo's design standard, then the repo's code standard (the code-quality audit), then plain convention. A repo standard that says otherwise wins.
 - **Change values at the source.** When accessibility needs a colour, size or focus change, the fix updates the design token or theme value (for example the primary colour in the theme config) so every use stays on the system. Don't recommend a one-off value in a component.
 - **Respect the other audits' ground.** The design-system audit doesn't flag a token value that was changed to meet contrast or target size; it checks that components use the token. The accessibility audit names the system's token or component in its fix when one exists that passes.
+- **Code quality and design share values.** A hard-coded colour, size or spacing value is the design-system audit's; any other magic number or string is the code-quality audit's. A fix from any audit names a constant, token or config value rather than adding a new literal.
 - Leave anything outside your audit to the audit it belongs to.
 
 ## 8. Screenshots of every visible change
