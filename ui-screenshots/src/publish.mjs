@@ -1,8 +1,9 @@
 // Writes the before and after screenshots into the PR description, between
 // <!-- ui-screenshots:start --> and <!-- ui-screenshots:end -->, replacing the
 // section from earlier runs. Every pair that looks different shows as two
-// images, never as a link: pairs that don't fit in the description go into one
-// or more PR comments, also as images. Images are served from the screenshots
+// images, never as a link. The pairs come in accordions: the first one is open
+// and the rest are closed. Accordions that don't fit in the description go into one or
+// more PR comments, also as images. Images are served from the screenshots
 // branch.
 //
 // Env: GH_TOKEN, PR_NUMBER, HEAD_SHA, OUT_DIR, SHOTS_BRANCH, SHOTS_COMMIT,
@@ -31,7 +32,15 @@ const repoInfo = await gh('GET', `/repos/${repo}`);
 const url = repoInfo?.private
   ? (file) => `https://github.com/${repo}/blob/${shotsCommit}/${shotsDir}/${file}?raw=true`
   : (file) => `https://raw.githubusercontent.com/${repo}/${shotsCommit}/${shotsDir}/${file}`;
-const img = (file, alt) => `<img src="${url(file)}" width="${width}" alt="${alt}">`;
+// The pairs come in accordions: the accordion that's open when the page loads holds at most
+// MAX_IMAGES_OPEN pictures, every accordion holds at most
+// MAX_IMAGES_PER_ACCORDION, and the rest stay closed until the reader opens
+// them. GitHub strips loading="lazy" from PR text, and a browser fetches an
+// ordinary image even inside a closed accordion, so this sorts the page but
+// doesn't cut how many pictures it asks for.
+const MAX_IMAGES_OPEN = 20;
+const MAX_IMAGES_PER_ACCORDION = 20;
+const img = (file, alt, shownWidth = width) => `<img src="${url(file)}" width="${shownWidth}" alt="${alt}">`;
 const label = (i) => `${i.route} · ${i.viewport} · ${i.theme}`;
 const by = (r) => items.filter((i) => i.result === r);
 
@@ -54,6 +63,8 @@ lines.push(
 lines.push('');
 const tally = [
   `${changed.length} look different`,
+  [...changed, ...fresh].some((i) => i.pictured === false) &&
+    `${[...changed, ...fresh].filter((i) => i.pictured !== false).length} of the changes pictured`,
   fresh.length && `${fresh.length} new`,
   `${same.length} look the same`,
   needsLogin.length && `${needsLogin.length} need a test sign-in`,
@@ -62,19 +73,63 @@ const tally = [
 lines.push(`**${items.length} screens checked:** ${tally.join(', ')}.`);
 lines.push('');
 
-// One block per pair, both images side by side.
+// One block per pair: one joined picture, before on the left and after on the
+// right, or two pictures side by side from a run that didn't join them.
+const pairWidth = String(Number(width) * 2);
 const pairBlock = (i) => {
   const out = [`### ${label(i)}${i.result === 'new' ? ' (new page)' : ''}`, ''];
   if (i.result === 'new') out.push('| After |', '|---|', `| ${img(i.after, `${label(i)} after`)} |`);
-  else {
+  else if (i.pair) {
+    out.push('| Before (left) and after (right) |', '|---|', `| ${img(i.pair, `${label(i)} before and after`, pairWidth)} |`);
+    out.push('', `<sub>${i.changed_pixels.toLocaleString('en-US')} pixels differ</sub>`);
+  } else {
     out.push('| Before | After |', '|---|---|', `| ${img(i.before, `${label(i)} before`)} | ${img(i.after, `${label(i)} after`)} |`);
     out.push('', `<sub>${i.changed_pixels.toLocaleString('en-US')} pixels differ</sub>`);
   }
   out.push('');
   return out.join('\n');
 };
-const pairs = [...changed, ...fresh].map(pairBlock);
+// Group the pairs into accordions. A new page or a joined pair is one picture,
+// an unjoined pair two.
+const imageCount = (i) => (i.result === 'new' || i.pair ? 1 : 2);
+// The repo's picture setting can narrow which changed screens get pictures.
+const shown = [...changed, ...fresh].filter((i) => i.pictured !== false);
+const unpictured = [...changed, ...fresh].filter((i) => i.pictured === false);
+const groups = [];
+for (const i of shown) {
+  const last = groups[groups.length - 1];
+  const limit = last?.open ? Math.min(MAX_IMAGES_OPEN, MAX_IMAGES_PER_ACCORDION) : MAX_IMAGES_PER_ACCORDION;
+  if (last && last.images + imageCount(i) <= limit) {
+    last.items.push(i);
+    last.images += imageCount(i);
+  } else {
+    groups.push({ open: groups.length === 0, items: [i], images: imageCount(i) });
+  }
+}
+let first = 0;
+const pairs = groups.map((g) => {
+  const from = first + 1;
+  first += g.items.length;
+  const range = from === first ? `Screen ${from}` : `Screens ${from} to ${first}`;
+  return [
+    `<details${g.open ? ' open' : ''}><summary><b>${range} of ${shown.length}</b>: ${g.items.map((i) => i.route).filter((r, n, all) => all.indexOf(r) === n).join(', ')}</summary>`,
+    '',
+    ...g.items.map(pairBlock),
+    '</details>',
+    '',
+  ].join('\n');
+});
 lines.push('__PAIRS__');
+if (unpictured.length) {
+  lines.push(
+    `<details><summary>${unpictured.length} other ${unpictured.length === 1 ? 'screen looks' : 'screens look'} different, not pictured this time</summary>`,
+    '',
+    unpictured.map(label).join('; '),
+    '',
+    '</details>',
+    '',
+  );
+}
 if (needsLogin.length) {
   lines.push(
     `**Not taken, needs a test sign-in:** ${needsLogin.map(label).join('; ')}. ` +
@@ -115,7 +170,8 @@ for (const block of rest) {
 
 const tailLines = [];
 if (commentChunks.length) {
-  tailLines.push(`The other ${rest.length} pairs are in the ${commentChunks.length === 1 ? 'comment' : `${commentChunks.length} comments`} below, as images.`, '');
+  const later = rest.reduce((n, block) => n + (block.match(/^### /gm)?.length ?? 0), 0);
+  tailLines.push(`The other ${later} pairs are in the ${commentChunks.length === 1 ? 'comment' : `${commentChunks.length} comments`} below, as images, in closed sections.`, '');
 }
 const sectionLines = [lines[0], ...lines.slice(1, lines.indexOf('__PAIRS__')), ...inBody, ...tailLines, ...lines.slice(lines.indexOf('__PAIRS__') + 1), '<!-- ui-screenshots:end -->'];
 const section = sectionLines.join('\n');
